@@ -2,7 +2,7 @@
   "schema_version": "0.1.0",
   "validation_kind": "specification",
   "qualifies_runtime": false,
-  "recorded_at": "2026-12-14T07:20:06.696443Z",
+  "recorded_at": "2026-12-14T07:27:56.724179Z",
   "result": "passed",
   "checks": [
     {
@@ -292,7 +292,7 @@
     },
     {
       "path": "scripts/tests/test_run_vm.py",
-      "sha256": "6953dcce74bd2c16b03810cb0dd683be42f600299c8a959cf731b7945e53165c"
+      "sha256": "fd89b887e3d830479301d297be122e9344b18dc84f15d15f284975250b02f02b"
     },
     {
       "path": "scripts/tests/test_specification.py",

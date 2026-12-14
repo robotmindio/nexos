@@ -38,5 +38,5 @@ class RunVmTests(unittest.TestCase):
             start = subprocess.check_output([launcher, "start"], env=env, text=True).splitlines()
             self.assertEqual(disk.read_text(), "saved data")
             self.assertIn(f"file={disk},format=qcow2,if=virtio", start)
-            self.assertIn("virtio-vga,xres=1920,yres=1080", start)
+            self.assertIn("VGA,xres=1920,yres=1080", start)
             self.assertNotIn("-cdrom", start)
