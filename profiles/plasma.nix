@@ -23,6 +23,7 @@ in
   hardware.graphics.enable = true;
   services.desktopManager.plasma6.enable = true;
   services.displayManager.plasma-login-manager.enable = true;
+  programs.firefox.enable = true;
 
   environment.systemPackages = [ pkgs.klassy (lib.hiPrio opalFruits) ];
 

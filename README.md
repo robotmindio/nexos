@@ -33,7 +33,7 @@ This delivers a concrete product while preserving the wider vision. Generated vi
 
 ## Build and boot the live ISOs
 
-On an `x86_64` Linux host with Nix installed, run the build script for the edition you want. [nexos.nix](nexos.nix) defines the shared settings and package list, starting with Git. The Plasma edition adds KDE Plasma 6 and its KWin Wayland compositor through the [Plasma module](profiles/plasma.nix). Both editions use the Nixpkgs revision in [flake.lock](flake.lock).
+On an `x86_64` Linux host with Nix installed, run the build script for the edition you want. [nexos.nix](nexos.nix) defines the shared settings and package list, starting with Git. The Plasma edition adds KDE Plasma 6, its KWin Wayland compositor and Firefox through the [Plasma module](profiles/plasma.nix). Both editions use the Nixpkgs revision in [flake.lock](flake.lock).
 
 The Plasma edition defaults to the [Klassy](https://github.com/paulmcauley/klassy) Kite Light theme with a bottom panel and the bundled **Opal Fruits** preset for KWin window decorations. These defaults apply to the live desktop and disk installations. Users can change their own look in System Settings.
 
@@ -71,6 +71,10 @@ sudo nixos-install -I nixpkgs=/nix/var/nix/profiles/per-user/root/channels/nixos
 `edition.nix` imports the shared package list in both editions and also imports the Plasma module when installing from the Plasma ISO.
 
 The [ISO build and boot tests](evidence/iso-smoke.md) record the results and SHA-256 digests for both editions.
+
+## Update an installed edition
+
+Rebuild the ISO to publish a new live image for fresh installs. On an existing installation, update the NexOS modules under `/etc/nixos/` from the desired repository revision and run `sudo nixos-rebuild switch` on the installed system. For Firefox, bring `programs.firefox.enable = true;` into `/etc/nixos/plasma.nix`. The rebuild uses the installed system's Nixpkgs source and needs either the package closure in its Nix store or access to a binary cache. To keep the installed system on the same Nixpkgs revision as the ISO, select the revision in `flake.lock` when building the system generation.
 
 ## Verify this package
 
