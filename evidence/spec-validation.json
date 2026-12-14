@@ -2,7 +2,7 @@
   "schema_version": "0.1.0",
   "validation_kind": "specification",
   "qualifies_runtime": false,
-  "recorded_at": "2026-12-14T08:37:18.782996Z",
+  "recorded_at": "2026-12-14T09:09:10.787584Z",
   "result": "passed",
   "checks": [
     {
@@ -44,7 +44,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "1e280ce59ebc12e480acb0c53becb659120301d6afc02f8730fdd08a0ed99fc2"
+      "sha256": "16c990bf6ff5d8d28784026347cbd84697044f44bcf3a87d29d5193abb4be54d"
     },
     {
       "path": "audits/REVIEW-2026-11-24.es.md",
@@ -291,8 +291,12 @@
       "sha256": "39b9b58b137fd6ea96e4c6063b0a4311734620e4e27835d3762417bf6ad5a406"
     },
     {
+      "path": "scripts/install_vm.py",
+      "sha256": "9af264ded121d06b0dd2c321c31b820469aefa6fb92ba3315d2f6fe1b53c6a03"
+    },
+    {
       "path": "scripts/tests/test_run_vm.py",
-      "sha256": "fd89b887e3d830479301d297be122e9344b18dc84f15d15f284975250b02f02b"
+      "sha256": "75f85bc796212153d57ca9c90bb69f8610f1b7caf5707233b767f333f3366df2"
     },
     {
       "path": "scripts/tests/test_specification.py",

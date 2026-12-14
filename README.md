@@ -53,7 +53,23 @@ Run `git --version` in the console or in Konsole on the Plasma desktop. To leave
 
 ## Install an edition to disk
 
-For a persistent Plasma VM, build the Plasma ISO and run `./scripts/run-vm.sh install`. The launcher boots the ISO with a 32 GiB disk at `~/vms/nexos-plasma.qcow2` and reuses that image on subsequent runs. After installing and shutting down the guest, run `./scripts/run-vm.sh start` to boot from the disk. The VM uses BIOS boot and the disk appears as `/dev/vda` in the guest. The virtual monitor defaults to 1920 × 1080 in both modes.
+On an x86_64 Linux host with Nix, QEMU/KVM, Python 3 and OpenSSL, run the launcher from a checkout tracking a published NexOS branch.
+
+```bash
+./scripts/run-vm.sh install
+./scripts/run-vm.sh start
+```
+
+The installer uses the Plasma ISO and installs NexOS on a temporary 32 GiB disk. It publishes the disk at `~/vms/nexos-plasma.qcow2` after installation and shutdown succeed. An existing image with data is rejected. The installed VM uses BIOS, Full HD and outbound NAT. Log in as `nexos` with the password in the private host file `~/vms/nexos-plasma.password`.
+
+The installed configuration in `/etc/nixos` imports the Plasma module from the tracked NexOS branch. Its `flake.lock` pins the exact NexOS commit and follows the Nixpkgs revision of that release. After an update is available on the branch, run these commands in the installed VM.
+
+```bash
+sudo nix flake update nexos --flake path:/etc/nixos
+sudo nixos-rebuild switch --flake path:/etc/nixos#nexos
+```
+
+### Manual installation
 
 Boot the desired edition and use the [NixOS manual installation steps](https://nixos.org/manual/nixos/stable/#sec-installation-manual) to prepare and mount the target filesystem at `/mnt`. Once the target filesystems are mounted, generate the host configuration and copy the edition modules from the live system.
 
@@ -74,7 +90,7 @@ The [ISO build and boot tests](evidence/iso-smoke.md) record the results and SHA
 
 ## Update an installed edition
 
-Rebuild the ISO to publish a new live image for fresh installs. On an existing installation, update the NexOS modules under `/etc/nixos/` from the desired repository revision and run `sudo nixos-rebuild switch` on the installed system. For Firefox, bring `programs.firefox.enable = true;` into `/etc/nixos/plasma.nix`. The rebuild uses the installed system's Nixpkgs source and needs either the package closure in its Nix store or access to a binary cache. To keep the installed system on the same Nixpkgs revision as the ISO, select the revision in `flake.lock` when building the system generation.
+Rebuild the ISO for fresh live boots and installs. On a manually installed system that imports local copies of the NexOS modules, update those modules under `/etc/nixos/` and run `sudo nixos-rebuild switch`. The rebuild uses that system's Nixpkgs source and needs the packages in its Nix store or access to a binary cache.
 
 ## Verify this package
 

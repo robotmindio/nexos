@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export NIX_CONFIG='experimental-features = nix-command flakes'
+seed=/sys/firmware/qemu_fw_cfg/by_name/opt/nexos
+ref=$(cat "$seed/ref/raw")
+
+if [[ -n $(wipefs --no-act --noheadings /dev/vda) ]]; then
+    printf 'The installation disk already has signatures.\n' >&2
+    exit 1
+fi
+
+parted --script /dev/vda mklabel msdos mkpart primary ext4 1MiB 100%
+udevadm settle
+mkfs.ext4 -q /dev/vda1
+mount /dev/vda1 /mnt
+nixos-generate-config --root /mnt
+install -m 0644 "$seed/config/raw" /mnt/etc/nixos/configuration.nix
+
+cat > /mnt/etc/nixos/flake.nix <<EOF
+{
+  inputs.nexos.url = "github:robotmindio/nexos/$ref";
+  inputs.nixpkgs.follows = "nexos/nixpkgs";
+
+  outputs = { nexos, nixpkgs, ... }: {
+    nixosConfigurations.nexos = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      modules = [ nexos.nixosModules.plasma ./configuration.nix ];
+    };
+  };
+}
+EOF
+
+nixos-install --root /mnt --flake path:/mnt/etc/nixos#nexos --no-root-passwd --no-channel-copy
+{ printf 'nexos:'; cat "$seed/password/raw"; } | nixos-enter --root /mnt --command 'chpasswd -e'
+sync

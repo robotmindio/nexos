@@ -9,18 +9,28 @@
       installer = "${nixpkgs}/nixos/modules/installer/cd-dvd";
       console = nixpkgs.lib.nixosSystem {
         inherit system;
-        modules = [ "${installer}/installation-cd-minimal.nix" ./profiles/live-iso.nix ];
+        modules = [
+          "${installer}/installation-cd-minimal.nix"
+          self.nixosModules.base
+          ./profiles/live-iso.nix
+        ];
       };
       plasma = nixpkgs.lib.nixosSystem {
         inherit system;
         modules = [
           "${installer}/installation-cd-base.nix"
+          self.nixosModules.plasma
           ./profiles/live-iso.nix
           ./profiles/live-plasma.nix
         ];
       };
     in
     {
+      nixosModules = {
+        base = ./nexos.nix;
+        plasma = { imports = [ self.nixosModules.base ./profiles/plasma.nix ]; };
+      };
+
       nixosConfigurations = {
         nexos = console;
         nexos-console = console;
