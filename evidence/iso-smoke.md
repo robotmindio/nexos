@@ -1,5 +1,16 @@
 # Live ISO smoke test
 
+## AppImage support in the base profile
+
+Built both editions from commit `04669cd`, which enables `appimage-run` in `nexos.nix`.
+
+| Edition | ISO SHA-256 |
+| --- | --- |
+| Console | `05eb36cdb9af4bc7666065ab306e1441ecdcd59233e486ab4c1a407a2c93888b` |
+| Plasma | `a50a0a6049c064a7e2eb3a32c55674de16ae425c3aeb35371bf6507bcbbd175a` |
+
+Each ISO booted in a separate headless QEMU 8.2.2 KVM guest with no NIC or disk. In both guests, `appimage-run` extracted and executed a local type 2 AppImage fixture. The bundled `/etc/nexos/install/nexos.nix` matched the base module in the checkout.
+
 ## AppImage support in the Plasma edition
 
 Built the Plasma ISO from commit `b906f09` with `./build-iso.sh plasma`. Its SHA-256 is `58993c2b0e03979961dafc40f647395d5ad9ec888891e1f76698128ce35b8521`.
