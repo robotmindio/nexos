@@ -53,6 +53,8 @@ Run `git --version` in the console or in Konsole on the Plasma desktop. To leave
 
 ## Install an edition to disk
 
+For a persistent Plasma VM, build the Plasma ISO and run `./scripts/run-vm.sh install`. The launcher boots the ISO with a 32 GiB disk at `~/vms/nexos-plasma.qcow2` and reuses that image on subsequent runs. After installing and shutting down the guest, run `./scripts/run-vm.sh start` to boot from the disk. The VM uses BIOS boot and the disk appears as `/dev/vda` in the guest.
+
 Boot the desired edition and use the [NixOS manual installation steps](https://nixos.org/manual/nixos/stable/#sec-installation-manual) to prepare and mount the target filesystem at `/mnt`. Once the target filesystems are mounted, generate the host configuration and copy the edition modules from the live system.
 
 ```bash
