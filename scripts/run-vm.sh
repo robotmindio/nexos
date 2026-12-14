@@ -9,7 +9,7 @@ fi
 
 disk="$HOME/vms/nexos-plasma.qcow2"
 mkdir -p -- "${disk%/*}"
-exec 9>"$disk.lock"
+exec 9>>"$disk.lock"
 if ! flock -n 9; then
     printf 'This VM disk is already in use: %s\n' "$disk" >&2
     exit 1

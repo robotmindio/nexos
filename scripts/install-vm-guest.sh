@@ -31,6 +31,9 @@ cat > /mnt/etc/nixos/flake.nix <<EOF
 }
 EOF
 
-nixos-install --root /mnt --flake path:/mnt/etc/nixos#nexos --no-root-passwd --no-channel-copy
-{ printf 'nexos:'; cat "$seed/password/raw"; } | nixos-enter --root /mnt --command 'chpasswd -e'
+nix flake lock --log-format raw path:/mnt/etc/nixos
+nixos-install --root /mnt --flake path:/mnt/etc/nixos#nexos --no-update-lock-file \
+    --no-root-passwd --no-channel-copy --log-format raw
+{ printf 'nexos:'; cat "$seed/password/raw"; } |
+    nixos-enter --root /mnt --command '/nix/var/nix/profiles/system/sw/bin/chpasswd -e'
 sync

@@ -1,12 +1,11 @@
 import os
-from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
-
-import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from install_vm import login_password, require_empty_disk
