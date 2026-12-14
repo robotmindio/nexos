@@ -51,6 +51,8 @@ qemu-system-x86_64 -enable-kvm -smp 2 -m 4096 -nic none -vga virtio -cdrom resul
 
 Run `git --version` in the console or in Konsole on the Plasma desktop. To leave QEMU in console mode, press `Ctrl+A` followed by `X`.
 
+The Plasma edition includes `appimage-run`. Open an AppImage from Konsole with `appimage-run ./Application.AppImage`.
+
 ## Install an edition to disk
 
 On an x86_64 Linux host with Nix, QEMU/KVM, Python 3 and OpenSSL, run the launcher from the NexOS checkout.
