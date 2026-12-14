@@ -1,5 +1,11 @@
 # Live ISO smoke test
 
+## Automated Plasma VM installation
+
+Ran `./scripts/run-vm.sh install` on an empty 32 GiB QCOW2 using the Firefox ISO below. After the installer powered off, `./scripts/run-vm.sh start` booted the installed system from `/dev/vda1` under QEMU 8.2.2 and KVM, with BIOS and outbound NAT. The `nexos` account authenticated with the generated credential. The graphical target was active, the framebuffer was 1920 × 1080, and `firefox --version` reported `Mozilla Firefox 160.0.1`.
+
+The installation locked NexOS at `dd4f4de` and followed its Nixpkgs revision. `nix flake update nexos --flake path:/etc/nixos` moved the lock to `1738235`, and `nixos-rebuild switch --flake path:/etc/nixos#nexos` completed on the installed VM. A concurrent launcher invocation refused to open the disk during installation. The first attempt hit a lock-file hash mismatch and left the target empty. The successful retry created the lock before invoking `nixos-install`.
+
 ## Firefox in the Plasma edition
 
 Built the Plasma ISO with `./build-iso.sh plasma`. Its Nix store output matched the output evaluated from commit `0b76d4c`. The ISO SHA-256 is `64c7fa91133a7d65165022230eed8a646b672690bb9549335cd01416a2a9c797`.
