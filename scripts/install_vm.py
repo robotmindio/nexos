@@ -97,12 +97,6 @@ def install(disk):
     if len(isos) != 1 or not isos[0].is_file():
         raise ValueError(f"Expected exactly one Plasma ISO in {iso_dir}")
 
-    upstream = subprocess.check_output(
-        ["git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], cwd=ROOT, text=True
-    ).strip()
-    if not re.fullmatch(r"origin/[A-Za-z0-9_./-]+", upstream):
-        raise ValueError(f"Expected a published NexOS branch on origin, got {upstream}")
-
     password_file = disk.with_suffix(".password")
     password = login_password(password_file)
     with tempfile.TemporaryDirectory(prefix=".nexos-install-", dir=disk.parent) as directory:
@@ -110,7 +104,6 @@ def install(disk):
         image = work / disk.name
         subprocess.run(["qemu-img", "create", "-f", "qcow2", image, "32G"], check=True)
         image.chmod(0o600)
-        (work / "ref").write_text(upstream.removeprefix("origin/"))
         with (work / "password-hash").open("wb") as output:
             subprocess.run(["openssl", "passwd", "-6", "-stdin"], input=password, stdout=output, check=True)
 
@@ -123,12 +116,11 @@ def install(disk):
         for key, path in {
             "install": ROOT / "scripts/install-vm-guest.sh",
             "config": ROOT / "profiles/installed-vm.nix",
-            "ref": work / "ref",
             "password": work / "password-hash",
         }.items():
             qemu.extend(["-fw_cfg", f"name=opt/nexos/{key},file={str(path).replace(',', ',,')}"])
 
-        print(f"Booting the installer for NexOS from {upstream}.", flush=True)
+        print("Booting the NexOS stable installer.", flush=True)
         run_installer(qemu)
         require_empty_disk(disk)
         os.replace(image, disk)

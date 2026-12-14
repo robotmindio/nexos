@@ -3,7 +3,6 @@ set -euo pipefail
 
 export NIX_CONFIG='experimental-features = nix-command flakes'
 seed=/sys/firmware/qemu_fw_cfg/by_name/opt/nexos
-ref=$(cat "$seed/ref/raw")
 
 if [[ -n $(wipefs --no-act --noheadings /dev/vda) ]]; then
     printf 'The installation disk already has signatures.\n' >&2
@@ -17,15 +16,15 @@ mount /dev/vda1 /mnt
 nixos-generate-config --root /mnt
 install -m 0644 "$seed/config/raw" /mnt/etc/nixos/configuration.nix
 
-cat > /mnt/etc/nixos/flake.nix <<EOF
+cat > /mnt/etc/nixos/flake.nix <<'EOF'
 {
-  inputs.nexos.url = "github:robotmindio/nexos/$ref";
+  inputs.nexos.url = "github:robotmindio/nexos/stable";
   inputs.nixpkgs.follows = "nexos/nixpkgs";
 
   outputs = { nexos, nixpkgs, ... }: {
     nixosConfigurations.nexos = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
-      modules = [ nexos.nixosModules.plasma ./configuration.nix ];
+      modules = [ nexos.nixosModules.plasma nexos.nixosModules.updates ./configuration.nix ];
     };
   };
 }

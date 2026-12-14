@@ -53,7 +53,7 @@ Run `git --version` in the console or in Konsole on the Plasma desktop. To leave
 
 ## Install an edition to disk
 
-On an x86_64 Linux host with Nix, QEMU/KVM, Python 3 and OpenSSL, run the launcher from a checkout tracking a published NexOS branch.
+On an x86_64 Linux host with Nix, QEMU/KVM, Python 3 and OpenSSL, run the launcher from the NexOS checkout.
 
 ```bash
 ./scripts/run-vm.sh install
@@ -62,12 +62,15 @@ On an x86_64 Linux host with Nix, QEMU/KVM, Python 3 and OpenSSL, run the launch
 
 The installer boots the Plasma ISO and installs NexOS on a temporary 32 GiB disk. It fetches the versioned configuration and any missing packages using outbound NAT. It publishes the disk at `~/vms/nexos-plasma.qcow2` after installation and shutdown succeed. An existing image with data is rejected. The installed VM uses BIOS, Full HD and outbound NAT. Log in as `nexos` with the password in the private host file `~/vms/nexos-plasma.password`.
 
-The installed configuration in `/etc/nixos` imports the Plasma module from the tracked NexOS branch. Its `flake.lock` pins the exact NexOS commit and follows the Nixpkgs revision of that release. After an update is available on the branch, run these commands in the installed VM.
+The installed configuration in `/etc/nixos` imports the Plasma and update modules from the `stable` branch. Its `flake.lock` pins the exact NexOS commit and follows the Nixpkgs revision of that release. To check for and apply an update immediately, run this inside NexOS.
 
 ```bash
-sudo nix flake update nexos --flake path:/etc/nixos
-sudo nixos-rebuild switch --flake path:/etc/nixos#nexos
+sudo update-nexos
 ```
+
+The same command runs automatically through `update-nexos.timer` after boot and hourly, with up to ten minutes of jitter. The updater saves the new lock after the generation activates successfully. Inspect runs with `journalctl -u update-nexos.service`.
+
+To release to enrolled clients, advance `stable` to the verified commit with `git push origin <verified-commit>:refs/heads/stable`. Clients apply that release at their next check. New installations enroll automatically. For existing installations with the versioned flake, point `inputs.nexos.url` at `github:robotmindio/nexos/stable`, add `nexos.nixosModules.updates` to the machine's module list, then run `sudo nixos-rebuild switch --flake path:/etc/nixos#nexos` once to enroll the timer.
 
 ### Manual installation
 

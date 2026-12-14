@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if (( EUID != 0 )); then
+    printf 'Run sudo update-nexos to apply a stable release.\n' >&2
+    exit 1
+fi
+
+exec 9>>/run/lock/update-nexos.lock
+flock 9
+config=/etc/nixos
+
+is_stable_lock() {
+    jq -e '.nodes[.nodes[.root].inputs.nexos].original |
+        [.type, .owner, .repo, .ref] == ["github", "robotmindio", "nexos", "stable"]' "$1" >/dev/null
+}
+
+if ! is_stable_lock "$config/flake.lock"; then
+    printf 'This system is not enrolled in the NexOS stable channel.\n' >&2
+    exit 1
+fi
+
+staged=$(mktemp -d /etc/.nexos-update.XXXXXXXX)
+next_lock=''
+trap 'rm -rf -- "$staged"; if [[ -n $next_lock ]]; then rm -f -- "$next_lock"; fi' EXIT
+cp -a -- "$config/." "$staged/"
+nix flake update --refresh nexos --flake "path:$staged"
+if ! is_stable_lock "$staged/flake.lock"; then
+    printf 'The updated lock does not point to the NexOS stable channel.\n' >&2
+    exit 1
+fi
+if cmp -s "$config/flake.lock" "$staged/flake.lock"; then
+    printf 'NexOS is current.\n'
+    exit 0
+fi
+
+# Keep the active lock until the new generation has been activated successfully.
+next_lock=$(mktemp "$config/.flake.lock.XXXXXXXX")
+install -m 0644 "$staged/flake.lock" "$next_lock"
+nixos-rebuild switch --flake "path:$staged#nexos" --no-update-lock-file
+mv -T -- "$next_lock" "$config/flake.lock"

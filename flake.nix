@@ -29,6 +29,7 @@
       nixosModules = {
         base = ./nexos.nix;
         plasma = { imports = [ self.nixosModules.base ./profiles/plasma.nix ]; };
+        updates = ./profiles/updates.nix;
       };
 
       nixosConfigurations = {
