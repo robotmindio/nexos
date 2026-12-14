@@ -70,7 +70,7 @@ sudo update-nexos
 
 The same command runs automatically through `update-nexos.timer` after boot and hourly, with up to ten minutes of jitter. The updater saves the new lock after the generation activates successfully. Inspect runs with `journalctl -u update-nexos.service`.
 
-To release to enrolled clients, advance `stable` to the verified commit with `git push origin <verified-commit>:refs/heads/stable`. Clients apply that release at their next check. New installations enroll automatically. For existing installations with the versioned flake, point `inputs.nexos.url` at `github:robotmindio/nexos/stable`, add `nexos.nixosModules.updates` to the machine's module list, then run `sudo nixos-rebuild switch --flake path:/etc/nixos#nexos` once to enroll the timer.
+To release to enrolled clients, advance `stable` to the verified commit with `git push origin <verified-commit>:refs/heads/stable`. Clients apply that release at their next check. New installations enroll automatically. For existing installations with the versioned flake, point `inputs.nexos.url` at `github:robotmindio/nexos/stable` and add `nexos.nixosModules.updates` to the machine's module list. Run `sudo nix flake lock path:/etc/nixos` and `sudo nixos-rebuild switch --flake path:/etc/nixos#nexos` once to enroll the timer.
 
 ### Manual installation
 

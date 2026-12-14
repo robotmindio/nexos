@@ -39,3 +39,4 @@ next_lock=$(mktemp "$config/.flake.lock.XXXXXXXX")
 install -m 0644 "$staged/flake.lock" "$next_lock"
 nixos-rebuild switch --flake "path:$staged#nexos" --no-update-lock-file
 mv -T -- "$next_lock" "$config/flake.lock"
+jq -r '.nodes[.nodes[.root].inputs.nexos].locked.rev | "NexOS activated " + .' "$config/flake.lock"
