@@ -1,5 +1,9 @@
 # Live ISO smoke test
 
+## Stable channel updates
+
+Enrolled the installed Plasma VM in `stable` at `3a9f9ae`. `sudo update-nexos` reported that the system was current. After advancing `stable` to `5a6020d`, the `update-nexos.timer` triggered the packaged service, which activated the new generation and recorded the new commit in `/etc/nixos/flake.lock`. The test shortened the timer delay with a runtime drop-in and removed it afterward. The shipped hourly timer was enabled and active after the test.
+
 ## Automated Plasma VM installation
 
 Ran `./scripts/run-vm.sh install` on an empty 32 GiB QCOW2 using the Firefox ISO below. After the installer powered off, `./scripts/run-vm.sh start` booted the installed system from `/dev/vda1` under QEMU 8.2.2 and KVM, with BIOS and outbound NAT. The `nexos` account authenticated with the generated credential. The graphical target was active, the framebuffer was 1920 × 1080, and `firefox --version` reported `Mozilla Firefox 160.0.1`.
