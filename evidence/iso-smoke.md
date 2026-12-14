@@ -1,5 +1,11 @@
 # Live ISO smoke test
 
+## Firefox in the Plasma edition
+
+Built the Plasma ISO with `./build-iso.sh plasma`. Its Nix store output matched the output evaluated from commit `0b76d4c`. The ISO SHA-256 is `64c7fa91133a7d65165022230eed8a646b672690bb9549335cd01416a2a9c797`.
+
+A fresh QEMU 8.2.2 guest booted the ISO under KVM with BIOS, two virtual CPUs, 4096 MiB RAM, standard VGA, and no NIC or disk. From the guest serial shell, `firefox --version` returned `Mozilla Firefox 160.0.1`. The SHA-256 of `/etc/nexos/install/plasma.nix` matched the source module. The Console configuration evaluated `programs.firefox.enable` to `false`.
+
 ## Klassy and Opal Fruits
 
 Built the Plasma ISO from the Nix configuration at commit `4baaee6bb8b8470693c925d65ff2170a4e26f9a4` on 2026-11-25 with Klassy `6.5.3`. The ISO SHA-256 is `e5c518358d78516bf554826182ab7b811d4e1b95f4eaa4dcad1f699367f34ddb`.
