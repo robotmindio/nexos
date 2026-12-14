@@ -62,16 +62,6 @@ On an x86_64 Linux host with Nix, QEMU/KVM, Python 3 and OpenSSL, run the launch
 
 The installer boots the Plasma ISO and installs NexOS on a temporary 32 GiB disk. It fetches the versioned configuration and any missing packages using outbound NAT. It publishes the disk at `~/vms/nexos-plasma.qcow2` after installation and shutdown succeed. An existing image with data is rejected. The installed VM uses BIOS, Full HD and outbound NAT. Log in as `nexos` with the password in the private host file `~/vms/nexos-plasma.password`.
 
-The installed configuration in `/etc/nixos` imports the Plasma and update modules from the `stable` branch. Its `flake.lock` pins the exact NexOS commit and follows the Nixpkgs revision of that release. To check for and apply an update immediately, run this inside NexOS.
-
-```bash
-sudo update-nexos
-```
-
-The same command runs automatically through `update-nexos.timer` after boot and hourly, with up to ten minutes of jitter. The updater saves the new lock after the generation activates successfully. Inspect runs with `journalctl -u update-nexos.service`.
-
-To release to enrolled clients, advance `stable` to the verified commit with `git push origin <verified-commit>:refs/heads/stable`. Clients apply that release at their next check. New installations enroll automatically. For existing installations with the versioned flake, point `inputs.nexos.url` at `github:robotmindio/nexos/stable` and add `nexos.nixosModules.updates` to the machine's module list. Run `sudo nix flake lock path:/etc/nixos` and `sudo nixos-rebuild switch --flake path:/etc/nixos#nexos` once to enroll the timer.
-
 ### Manual installation
 
 Boot the desired edition and use the [NixOS manual installation steps](https://nixos.org/manual/nixos/stable/#sec-installation-manual) to prepare and mount the target filesystem at `/mnt`. Once the target filesystems are mounted, generate the host configuration and copy the edition modules from the live system.
@@ -92,6 +82,37 @@ sudo nixos-install -I nixpkgs=/nix/var/nix/profiles/per-user/root/channels/nixos
 The [ISO build and boot tests](evidence/iso-smoke.md) record the results and SHA-256 digests for both editions.
 
 ## Update an installed edition
+
+### Automatic updates
+
+VMs installed by the launcher enroll in the `stable` channel. Inside NexOS, `/etc/nixos/flake.lock` pins the exact NexOS commit and its Nixpkgs revision. The `update-nexos.timer` schedules a check five minutes after boot as well as hourly checks, with a randomized delay of up to ten minutes. The updater saves the new lock after the generation activates successfully.
+
+Run these commands inside NexOS to apply an update immediately, see the next scheduled check, or inspect previous runs.
+
+```bash
+sudo update-nexos
+systemctl list-timers update-nexos.timer
+journalctl -u update-nexos.service
+```
+
+### Publish a stable release
+
+From the verified release commit in the NexOS checkout, push to `stable`. Enrolled clients apply the release at their next check.
+
+```bash
+git push origin HEAD:refs/heads/stable
+```
+
+### Enroll an existing VM
+
+If the VM already uses a versioned flake, edit `/etc/nixos/flake.nix` so `inputs.nexos.url` points to `github:robotmindio/nexos/stable` and the machine's module list includes `nexos.nixosModules.updates`. Run these commands once inside the VM to activate the timer.
+
+```bash
+sudo nix flake lock path:/etc/nixos
+sudo nixos-rebuild switch --flake path:/etc/nixos#nexos
+```
+
+### Manually installed editions
 
 Rebuild the ISO for fresh live boots and installs. On a manually installed system that imports local copies of the NexOS modules, update those modules under `/etc/nixos/` and run `sudo nixos-rebuild switch`. The rebuild uses that system's Nixpkgs source and needs the packages in its Nix store or access to a binary cache.
 
