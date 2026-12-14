@@ -1,5 +1,11 @@
 # Live ISO smoke test
 
+## AppImage support in the Plasma edition
+
+Built the Plasma ISO from commit `b906f09` with `./build-iso.sh plasma`. Its SHA-256 is `58993c2b0e03979961dafc40f647395d5ad9ec888891e1f76698128ce35b8521`.
+
+A fresh QEMU 8.2.2 KVM guest booted the ISO with standard VGA, no network, and no disk. `appimage-run` unpacked a local type 2 test fixture and ran its `AppRun` entry point. The bundled `/etc/nexos/install/plasma.nix` matched the source module byte for byte. Nix evaluation confirmed that the option is enabled for Plasma and disabled for Console.
+
 ## Stable channel updates
 
 Enrolled the installed Plasma VM in `stable` at `3a9f9ae`. `sudo update-nexos` reported that the system was current. After advancing `stable` to `5a6020d`, the `update-nexos.timer` triggered the packaged service, which activated the new generation and recorded the new commit in `/etc/nixos/flake.lock`. The test shortened the timer delay with a runtime drop-in and removed it afterward. The shipped hourly timer was enabled and active after the test.
