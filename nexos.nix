@@ -8,6 +8,7 @@
   ];
 
   boot.zfs.forceImportRoot = false;
+  programs.appimage.enable = true;
 
   environment.etc."nexos-release".text = ''
     NAME=NexOS
