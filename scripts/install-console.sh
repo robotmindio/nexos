@@ -14,9 +14,10 @@ exec 9>/run/lock/nexos-install.lock
 flock -n 9 || fail 'Another NexOS installation is running.'
 
 available_disks() {
-    lsblk --json --tree --bytes --output PATH,TYPE,SIZE,MODEL,SERIAL,RO,RM,MOUNTPOINTS |
+    lsblk --json --tree --bytes --output PATH,TYPE,SIZE,MODEL,SERIAL,RO,RM,TRAN,DISK-SEQ,MOUNTPOINTS |
         jq -c '[.blockdevices[] |
             select(.type == "disk" and .size >= (16 * 1024 * 1024 * 1024)) |
+            select(.tran != "usb" and ."disk-seq" > 0) |
             select(all(recurse(.children[]?);
                 (.type == "disk" or .type == "part") and
                 (.ro == false and .rm == false) and
@@ -38,7 +39,7 @@ while true; do
     [[ -n $choice ]] || exit 0
     if [[ $choice =~ ^[1-9][0-9]{0,3}$ ]] && (( choice <= ${#disk_paths[@]} )); then
         disk=${disk_paths[choice-1]}
-        disk_id=$(<"/sys/class/block/${disk##*/}/diskseq")
+        disk_id=$(jq -r --argjson index "$((choice - 1))" '.[$index]."disk-seq"' <<< "$disks")
         break
     fi
     printf 'Choose one of the numbers listed above.\n'
@@ -86,12 +87,6 @@ printf '\nChecking access to the NexOS stable release…\n'
 nix flake metadata github:robotmindio/nexos/stable >/dev/null ||
     fail 'Could not reach the NexOS release. Connect to the internet and try again.'
 
-disks=$(available_disks)
-if ! jq -e --arg disk "$disk" 'any(.[]; .path == $disk)' <<< "$disks" >/dev/null ||
-    [[ $(<"/sys/class/block/${disk##*/}/diskseq") != "$disk_id" ]]; then
-    fail 'The selected disk changed or is in use. Start the installer again.'
-fi
-
 root=$(mktemp -d /mnt/nexos.XXXXXXXX)
 cleanup() {
     local result=$?
@@ -108,6 +103,11 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+disks=$(available_disks)
+jq -e --arg disk "$disk" --argjson id "$disk_id" \
+    'any(.[]; .path == $disk and ."disk-seq" == $id)' <<< "$disks" >/dev/null ||
+    fail 'The selected disk changed or is in use. Start the installer again.'
 
 printf '\nPreparing %s…\n' "$disk"
 if [[ -d /sys/firmware/efi ]]; then
@@ -132,6 +132,8 @@ EOF
   boot.loader.grub.device = \"$disk\";"
 fi
 udevadm settle
+[[ $(<"/sys/class/block/${disk##*/}/diskseq") == "$disk_id" ]] ||
+    fail 'The selected disk changed while it was being prepared.'
 parts=$(lsblk --list --noheadings --paths --raw --output PATH,PARTLABEL "$disk")
 system_partition=$(awk '$2 == "NEXOS_ROOT" { print $1 }' <<< "$parts")
 [[ -b $system_partition ]] || fail 'Could not find the new system partition.'
