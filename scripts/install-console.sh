@@ -145,14 +145,15 @@ parts=$(lsblk --noheadings --paths --raw --output PATH,PARTLABEL "$disk")
 system_partition=$(awk '$2 == "NEXOS_ROOT" { print $1 }' <<< "$parts")
 [[ -b $system_partition ]] || fail 'Could not find the new system partition.'
 mkfs.ext4 -q "$system_partition"
-mount "$system_partition" "$root"
+mount -t ext4 "$system_partition" "$root"
 if (( uefi )); then
     efi_partition=$(awk '$2 == "NEXOS_EFI" { print $1 }' <<< "$parts")
     [[ -b $efi_partition ]] || fail 'Could not find the new EFI partition.'
     mkfs.fat -F 32 "$efi_partition"
     mkdir "$root/boot"
-    mount "$efi_partition" "$root/boot"
+    mount -t vfat "$efi_partition" "$root/boot"
 fi
+udevadm settle
 
 nixos-generate-config --root "$root"
 cat > "$root/etc/nixos/configuration.nix" <<EOF
