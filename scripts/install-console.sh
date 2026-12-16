@@ -66,12 +66,14 @@ while true; do
 done
 
 while true; do
-    read -rs -p 'Password (at least 8 characters): ' password
+    IFS= read -rs -p 'Password (8–64 characters): ' password
     printf '\n'
-    read -rs -p 'Repeat password: ' repeated
+    IFS= read -rs -p 'Repeat password: ' repeated
     printf '\n'
-    [[ ${#password} -ge 8 && $password == "$repeated" ]] && break
-    printf 'Enter matching passwords of at least 8 characters.\n'
+    if (( ${#password} >= 8 && ${#password} <= 64 )) && [[ $password == "$repeated" ]]; then
+        break
+    fi
+    printf 'Enter matching passwords of 8–64 characters.\n'
 done
 password_hash=$(printf '%s\n' "$password" | openssl passwd -6 -stdin)
 unset password repeated
@@ -122,6 +124,11 @@ EOF
   boot.loader.efi.canTouchEfiVariables = true;'
 else
     uefi=0
+    boot_disk=$disk
+    disk_link=$(lsblk --noheadings --nodeps --raw --output ID-LINK "$disk")
+    if [[ $disk_link =~ ^[a-zA-Z0-9._:+-]+$ && /dev/disk/by-id/$disk_link -ef $disk ]]; then
+        boot_disk=/dev/disk/by-id/$disk_link
+    fi
     sfdisk --lock=yes --wipe always --wipe-partitions always "$disk" <<'EOF'
 label: gpt
 size=2MiB, type=21686148-6449-6E6F-744E-656564454649, name=NEXOS_BIOS
@@ -129,7 +136,7 @@ type=linux, name=NEXOS_ROOT
 EOF
     boot_config="
   boot.loader.grub.enable = true;
-  boot.loader.grub.device = \"$disk\";"
+  boot.loader.grub.device = \"$boot_disk\";"
 fi
 udevadm settle
 [[ $(<"/sys/class/block/${disk##*/}/diskseq") == "$disk_id" ]] ||
