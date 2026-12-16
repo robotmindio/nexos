@@ -1,5 +1,20 @@
 # Live ISO smoke test
 
+## Guided ISO installers
+
+Built the Console ISO from `0ba288b`. The Plasma ISO built from `ec3bb9e` matched the Plasma output evaluated after the Console fixes.
+
+| Edition | ISO SHA-256 |
+| --- | --- |
+| Console | `8b7161b6cb4da10b5d117f262af5b9a9445f5ab47418f9b48044fff25c6feb04` |
+| Plasma | `82bdf3e8e50fd4c102e773921489f5b9775fdd64dfd963d7f579342cc8821b1a` |
+
+Under QEMU 8.2.2 and KVM, the Plasma ISO opened Calamares automatically at 1920 × 1080. The desktop showed the **Install NexOS** shortcut and the wizard showed the language, location, keyboard, user, disk, summary, installation, and finish steps. The graphical test stopped at the welcome screen.
+
+On the Console ISO, cancelling at the erase confirmation left a new QCOW2 without allocated guest data. Earlier BIOS and UEFI runs showed that the pinned `lsblk` rejected combining raw and list output. The next UEFI run reached the mount and selected the wrong filesystem type for the ext4 partition. The final installer specifies the filesystem types when mounting.
+
+The final Console ISO installed NexOS on a new 20 GiB QCOW2 in BIOS mode. The UEFI test ran the final Console script on the preceding Console ISO with the same runtime dependencies and a separate 20 GiB QCOW2. Both systems booted from their new disks with the ISO detached, and the test account authenticated. In both systems, `update-nexos.timer` was active, `appimage-run` was available, and `/etc/nixos/flake.lock` was present.
+
 ## AppImage support in the base profile
 
 Built both editions from commit `04669cd`, which enables `appimage-run` in `nexos.nix`.
