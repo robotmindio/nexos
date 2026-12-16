@@ -141,7 +141,7 @@ fi
 udevadm settle
 [[ $(<"/sys/class/block/${disk##*/}/diskseq") == "$disk_id" ]] ||
     fail 'The selected disk changed while it was being prepared.'
-parts=$(lsblk --list --noheadings --paths --raw --output PATH,PARTLABEL "$disk")
+parts=$(lsblk --noheadings --paths --raw --output PATH,PARTLABEL "$disk")
 system_partition=$(awk '$2 == "NEXOS_ROOT" { print $1 }' <<< "$parts")
 [[ -b $system_partition ]] || fail 'Could not find the new system partition.'
 mkfs.ext4 -q "$system_partition"
