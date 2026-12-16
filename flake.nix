@@ -13,14 +13,16 @@
           "${installer}/installation-cd-minimal.nix"
           self.nixosModules.base
           ./profiles/live-iso.nix
+          ./profiles/live-install-console.nix
         ];
       };
       plasma = nixpkgs.lib.nixosSystem {
         inherit system;
         modules = [
-          "${installer}/installation-cd-base.nix"
+          "${installer}/installation-cd-graphical-calamares.nix"
           self.nixosModules.plasma
           ./profiles/live-iso.nix
+          ./profiles/live-install.nix
           ./profiles/live-plasma.nix
         ];
       };

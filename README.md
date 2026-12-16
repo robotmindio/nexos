@@ -55,6 +55,15 @@ Run an AppImage from either edition with `appimage-run ./Application.AppImage`.
 
 ## Install an edition to disk
 
+Boot the ISO for the edition you want and connect to the internet. Both guided installers use the NexOS `stable` channel and enable automatic updates after installation.
+
+- **Plasma** — Choose **Install NexOS** on the live desktop. The graphical wizard guides you through language, keyboard, time zone, account, and disk setup. Select **Erase disk** for an installation that uses the entire selected disk. Review the summary before confirming.
+- **Console** — Run `sudo install-nexos` from the live console. The assistant asks for a disk, a username, a computer name, and a password. It shows the exact disk path to confirm before erasing. It supports internal disks of at least 16 GiB and chooses the bootloader for BIOS or UEFI automatically. Use `nmtui` first if you need to connect to Wi‑Fi.
+
+When installation is complete, reboot and remove the installation media.
+
+### Unattended QEMU installation
+
 On an x86_64 Linux host with Nix, QEMU/KVM, Python 3 and OpenSSL, run the launcher from the NexOS checkout.
 
 ```bash
@@ -87,7 +96,7 @@ The [ISO build and boot tests](evidence/iso-smoke.md) record the results and SHA
 
 ### Automatic updates
 
-VMs installed by the launcher enroll in the `stable` channel. Inside NexOS, `/etc/nixos/flake.lock` pins the exact NexOS commit and its Nixpkgs revision. The `update-nexos.timer` schedules a check five minutes after boot as well as hourly checks, with a randomized delay of up to ten minutes. The updater saves the new lock after the generation activates successfully.
+Systems installed by either guided installer or the unattended VM launcher enroll in the `stable` channel. Inside NexOS, `/etc/nixos/flake.lock` pins the exact NexOS commit and its Nixpkgs revision. The `update-nexos.timer` schedules a check five minutes after boot as well as hourly checks, with a randomized delay of up to ten minutes. The updater saves the new lock after the generation activates successfully.
 
 Run these commands inside NexOS to apply an update immediately, see the next scheduled check, or inspect previous runs.
 

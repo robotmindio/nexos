@@ -1,0 +1,172 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+fail() {
+    printf '%s\n' "$*" >&2
+    exit 1
+}
+
+if (( EUID != 0 )); then
+    fail 'Run sudo install-nexos to start the installer.'
+fi
+[[ -t 0 ]] || fail 'Start the installer from an interactive terminal.'
+exec 9>/run/lock/nexos-install.lock
+flock -n 9 || fail 'Another NexOS installation is running.'
+
+available_disks() {
+    lsblk --json --tree --bytes --output PATH,TYPE,SIZE,MODEL,SERIAL,RO,RM,MOUNTPOINTS |
+        jq -c '[.blockdevices[] |
+            select(.type == "disk" and .size >= (16 * 1024 * 1024 * 1024)) |
+            select(all(recurse(.children[]?);
+                (.type == "disk" or .type == "part") and
+                (.ro == false and .rm == false) and
+                all(.mountpoints[]?; . == null)))]'
+}
+
+printf '\nInstall NexOS Console\n\n'
+disks=$(available_disks)
+mapfile -t disk_paths < <(jq -r '.[].path' <<< "$disks")
+(( ${#disk_paths[@]} > 0 )) ||
+    fail 'No available disk. Connect a writable, unmounted internal disk of at least 16 GiB.'
+
+printf 'Choose a disk. Its existing partitions and files will be erased.\n\n'
+jq -r 'to_entries[] | .value |
+    [.path, (((.size / 1073741824) | floor | tostring) + " GiB"),
+     (.model // ""), (.serial // "")] | @tsv' <<< "$disks" | cat -n
+while true; do
+    read -r -p 'Disk number (Enter to cancel): ' choice
+    [[ -n $choice ]] || exit 0
+    if [[ $choice =~ ^[1-9][0-9]{0,3}$ ]] && (( choice <= ${#disk_paths[@]} )); then
+        disk=${disk_paths[choice-1]}
+        disk_id=$(<"/sys/class/block/${disk##*/}/diskseq")
+        break
+    fi
+    printf 'Choose one of the numbers listed above.\n'
+done
+
+while true; do
+    read -r -p 'Username [nexos]: ' username
+    username=${username:-nexos}
+    if [[ $username =~ ^[a-z_][a-z0-9_-]{0,30}$ && $username != root ]] &&
+        ! getent passwd "$username" >/dev/null; then
+        break
+    fi
+    printf 'Use a new username with lowercase letters, digits, underscores or hyphens.\n'
+done
+
+while true; do
+    read -r -p 'Computer name [nexos]: ' hostname
+    hostname=${hostname:-nexos}
+    if [[ $hostname =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$ &&
+        ${hostname,,} != localhost ]]; then
+        break
+    fi
+    printf 'Use up to 63 letters, digits or hyphens and start and finish with a letter or digit.\n'
+done
+
+while true; do
+    read -rs -p 'Password (at least 8 characters): ' password
+    printf '\n'
+    read -rs -p 'Repeat password: ' repeated
+    printf '\n'
+    [[ ${#password} -ge 8 && $password == "$repeated" ]] && break
+    printf 'Enter matching passwords of at least 8 characters.\n'
+done
+password_hash=$(printf '%s\n' "$password" | openssl passwd -6 -stdin)
+unset password repeated
+
+printf '\nNexOS Console will be installed on %s for %s@%s.\n' "$disk" "$username" "$hostname"
+read -r -p "Type ERASE $disk to erase the disk and install (Enter to cancel): " answer
+if [[ $answer != "ERASE $disk" ]]; then
+    printf 'Installation cancelled.\n'
+    exit 0
+fi
+
+printf '\nChecking access to the NexOS stable release…\n'
+nix flake metadata github:robotmindio/nexos/stable >/dev/null ||
+    fail 'Could not reach the NexOS release. Connect to the internet and try again.'
+
+disks=$(available_disks)
+if ! jq -e --arg disk "$disk" 'any(.[]; .path == $disk)' <<< "$disks" >/dev/null ||
+    [[ $(<"/sys/class/block/${disk##*/}/diskseq") != "$disk_id" ]]; then
+    fail 'The selected disk changed or is in use. Start the installer again.'
+fi
+
+root=$(mktemp -d /mnt/nexos.XXXXXXXX)
+cleanup() {
+    local result=$?
+    trap - EXIT
+    if mountpoint -q "$root"; then
+        umount -R "$root" || result=1
+    fi
+    rmdir "$root" || result=1
+    if (( result != 0 )); then
+        printf 'Installation failed. Review the command output above.\n' >&2
+    fi
+    exit "$result"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+printf '\nPreparing %s…\n' "$disk"
+if [[ -d /sys/firmware/efi ]]; then
+    uefi=1
+    sfdisk --lock=yes --wipe always --wipe-partitions always "$disk" <<'EOF'
+label: gpt
+size=1GiB, type=uefi, name=NEXOS_EFI
+type=linux, name=NEXOS_ROOT
+EOF
+    boot_config='
+  boot.loader.systemd-boot.enable = true;
+  boot.loader.efi.canTouchEfiVariables = true;'
+else
+    uefi=0
+    sfdisk --lock=yes --wipe always --wipe-partitions always "$disk" <<'EOF'
+label: gpt
+size=2MiB, type=21686148-6449-6E6F-744E-656564454649, name=NEXOS_BIOS
+type=linux, name=NEXOS_ROOT
+EOF
+    boot_config="
+  boot.loader.grub.enable = true;
+  boot.loader.grub.device = \"$disk\";"
+fi
+udevadm settle
+parts=$(lsblk --list --noheadings --paths --raw --output PATH,PARTLABEL "$disk")
+system_partition=$(awk '$2 == "NEXOS_ROOT" { print $1 }' <<< "$parts")
+[[ -b $system_partition ]] || fail 'Could not find the new system partition.'
+mkfs.ext4 -q "$system_partition"
+mount "$system_partition" "$root"
+if (( uefi )); then
+    efi_partition=$(awk '$2 == "NEXOS_EFI" { print $1 }' <<< "$parts")
+    [[ -b $efi_partition ]] || fail 'Could not find the new EFI partition.'
+    mkfs.fat -F 32 "$efi_partition"
+    mkdir "$root/boot"
+    mount "$efi_partition" "$root/boot"
+fi
+
+nixos-generate-config --root "$root"
+cat > "$root/etc/nixos/configuration.nix" <<EOF
+{
+  imports = [ ./hardware-configuration.nix ];
+$boot_config
+  networking.hostName = "$hostname";
+  networking.networkmanager.enable = true;
+  boot.kernelParams = [ "console=tty0" "console=ttyS0,115200n8" ];
+  users.users."$username" = {
+    isNormalUser = true;
+    extraGroups = [ "wheel" "networkmanager" ];
+  };
+  system.stateVersion = "26.05";
+}
+EOF
+
+printf '\nInstalling NexOS Console…\n'
+nexos-install-system "$root"
+printf '%s:%s\n' "$username" "$password_hash" |
+    nixos-enter --root "$root" --command '/nix/var/nix/profiles/system/sw/bin/chpasswd -e'
+unset password_hash
+umount -R "$root"
+rmdir "$root"
+trap - EXIT
+printf '\nInstallation complete. Reboot and remove the installation media.\n'

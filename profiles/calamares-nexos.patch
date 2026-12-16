@@ -1,0 +1,57 @@
+--- a/modules/nixos/main.py
++++ b/modules/nixos/main.py
+@@ -387 +387 @@
+-    return _("Installing NixOS.")
++    return _("Installing NexOS.")
+@@ -602 +602 @@
+-    status = _("Configuring NixOS")
++    status = _("Configuring NexOS")
+@@ -764 +764 @@
+-    status = _("Configuring NixOS")
++    status = _("Configuring NexOS")
+@@ -900,5 +900 @@
+-    if (
+-        gs.value("packagechooser_packagechooser") is not None
+-        and gs.value("packagechooser_packagechooser") != ""
+-    ):
+-        cfg += cfgmisc
++    cfg += cfgmisc
+@@ -907,0 +904 @@
++        fullname = fullname.replace('\\', '\\\\').replace('"', '\\"').replace('${', '\\${')
+@@ -914,5 +911 @@
+-        if (
+-            gs.value("autoLoginUser") is not None
+-            and gs.value("packagechooser_packagechooser") is not None
+-            and gs.value("packagechooser_packagechooser") != ""
+-        ):
++        if gs.value("autoLoginUser") is not None:
+@@ -920,5 +912,0 @@
+-        elif gs.value("autoLoginUser") is not None:
+-            cfg += cfgautologintty
+-
+-    if gs.value("packagechooser_packagechooser") != "":
+-        cfg += cfgfirefox
+@@ -933,9 +921 @@
+-    # Use firefox as default as a graphical web browser, and add kate to plasma desktop
+-    if gs.value("packagechooser_packagechooser") == "plasma6":
+-        catenate(
+-            variables, "pkgs", "\n      kdePackages.kate\n    #  thunderbird\n    "
+-        )
+-    elif gs.value("packagechooser_packagechooser") != "":
+-        catenate(variables, "pkgs", "\n    #  thunderbird\n    ")
+-    else:
+-        catenate(variables, "pkgs", "")
++    catenate(variables, "pkgs", "")
+@@ -963,3 +943 @@
+-    for key in variables.keys():
+-        pattern = "@@{key}@@".format(key=key)
+-        cfg = cfg.replace(pattern, str(variables[key]))
++    cfg = variable_pattern.sub(lambda match: str(variables.get(match[0][2:-2], match[0])), cfg)
+@@ -1047 +1025 @@
+-    status = _("Installing NixOS")
++    status = _("Installing NexOS")
+@@ -1063,3 +1041 @@
+-            "nixos-install",
+-            "--no-root-passwd",
+-            "--root",
++            "nexos-install-system",
