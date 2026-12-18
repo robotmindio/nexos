@@ -45,5 +45,10 @@ in
       /home/nixos/Desktop/install-nexos.desktop
   '';
 
+  environment.etc."xdg/kwalletrc".text = ''
+    [Wallet]
+    Enabled=false
+  '';
+
   environment.etc."nexos/install/plasma.nix".source = ./plasma.nix;
 }

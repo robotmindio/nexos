@@ -1,0 +1,43 @@
+desktop-color: "#0b1421"
+title-text: ""
+message-color: "#eaf0f6"
+
++ label {
+  left = 50%-300
+  top = 18%
+  width = 600
+  height = 60
+  text = "NexOS"
+  font = "DejaVu Sans Bold 44"
+  color = "#f5f8fc"
+  align = "left"
+}
+
++ boot_menu {
+  left = 50%-300
+  top = 34%
+  width = 600
+  height = 44%
+  item_font = "DejaVu Sans Regular 19"
+  item_height = 39
+  item_padding = 9
+  item_spacing = 3
+  icon_width = 0
+  icon_height = 0
+  item_icon_space = 0
+  item_color = "#c0cedb"
+  selected_item_color = "#f5f8fc"
+  selected_item_pixmap_style = "selection_*.png"
+}
+
++ progress_bar {
+  id = "__timeout__"
+  left = 50%-300
+  top = 83%
+  width = 600
+  height = 3
+  show_text = false
+  border_color = "#223647"
+  bg_color = "#223647"
+  fg_color = "#96e4dc"
+}
