@@ -1,5 +1,16 @@
 # Live ISO smoke test
 
+## ISO boot menus and live Wi-Fi
+
+Built both ISOs from `91ccffd` with the pinned Nixpkgs revision. In QEMU 8.2.2 with KVM, Console rendered the BIOS menu at 800 × 600 and Plasma rendered the UEFI menu at 1920 × 1200. Both guests continued into their live sessions. An earlier UEFI build printed the countdown token literally. The tested build showed the **Enter to boot** hint.
+
+| Edition | ISO SHA-256 |
+| --- | --- |
+| Console | `e470f5008c037d9acd35588ab3ab8f91bc8c399d17fb8500b8fc36785cb5be9b` |
+| Plasma | `ea6d91d7b767b98dec1edf8e3583d5e8f15deed8aa6aa1738f042a5a3d3c4978` |
+
+In the Plasma live guest, KWallet reported disabled and NetworkManager allowed the live user to create system connections. The Plasma network applet's handler submitted one password to a WPA2 access point over `mac80211_hwsim`. The supplicant reached `completed` and NetworkManager recorded `psk-flags=0`. The fixture tested wireless authentication and ended while NetworkManager was acquiring an IP address.
+
 ## Guided ISO installers
 
 Built the Console ISO from `0ba288b`. The Plasma ISO built from `ec3bb9e` matched the Plasma output evaluated after the Console fixes.
