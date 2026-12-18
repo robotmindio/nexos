@@ -4,7 +4,7 @@ message-color: "#eaf0f6"
 
 + label {
   left = 50%-300
-  top = 18%
+  top = 50%-216
   width = 600
   height = 60
   text = "NexOS"
@@ -15,9 +15,9 @@ message-color: "#eaf0f6"
 
 + boot_menu {
   left = 50%-300
-  top = 34%
+  top = 50%-130
   width = 600
-  height = 44%
+  height = 294
   item_font = "DejaVu Sans Regular 19"
   item_height = 39
   item_padding = 9
@@ -26,18 +26,18 @@ message-color: "#eaf0f6"
   icon_height = 0
   item_icon_space = 0
   item_color = "#c0cedb"
-  selected_item_color = "#f5f8fc"
+  selected_item_color = "#96e4dc"
   selected_item_pixmap_style = "selection_*.png"
 }
 
-+ progress_bar {
++ label {
   id = "__timeout__"
   left = 50%-300
-  top = 83%
+  top = 50%+177
   width = 600
-  height = 3
-  show_text = false
-  border_color = "#223647"
-  bg_color = "#223647"
-  fg_color = "#96e4dc"
+  height = 30
+  text = "@TIMEOUT_NOTIFICATION_SHORT@"
+  font = "DejaVu Sans Regular 19"
+  color = "#92aabd"
+  align = "left"
 }
