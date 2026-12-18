@@ -18,7 +18,7 @@ in
       install -Dm644 ${./live-boot-theme.txt} "$out/theme.txt"
       grub-mkfont -s 44 -o "$out/title.pf2" ${fonts}/DejaVuSans-Bold.ttf
       grub-mkfont -s 19 -o "$out/menu.pf2" ${fonts}/DejaVuSans.ttf
-      magick -size 1x1 xc:'#173747' "$out/selection_c.png"
+      magick -size 1x1 xc:'#173747' "PNG24:$out/selection_c.png"
     '';
 
     splashImage = pkgs.runCommand "nexos-bios-background.png" {
@@ -33,7 +33,8 @@ in
       MENU CLEAR
       MENU WIDTH 64
       MENU MARGIN 2
-      MENU VSHIFT 8
+      MENU HSHIFT 17
+      MENU VSHIFT 13
       MENU ROWS 6
       MENU TIMEOUTROW -3
       MENU TABMSGROW -2
