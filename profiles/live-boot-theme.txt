@@ -31,12 +31,11 @@ message-color: "#eaf0f6"
 }
 
 + label {
-  id = "__timeout__"
   left = 50%-300
   top = 50%+177
   width = 600
   height = 30
-  text = "@TIMEOUT_NOTIFICATION_SHORT@"
+  text = "Enter to boot"
   font = "DejaVu Sans Regular 19"
   color = "#92aabd"
   align = "left"
