@@ -26,7 +26,7 @@ let
   '';
 in
 {
-  imports = [ ./plasma-appimages.nix ];
+  imports = [ ./firefox.nix ./plasma-appimages.nix ];
 
   options.nexos.wallpaper = lib.mkOption {
     type = lib.types.nullOr lib.types.path;
