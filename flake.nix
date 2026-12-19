@@ -65,6 +65,12 @@
       };
 
       packages.${system} = rec {
+        local-workspace = nixpkgs.legacyPackages.${system}.rustPlatform.buildRustPackage {
+          pname = "nexos-local-runtime";
+          version = "0.1.0";
+          src = ./runtime;
+          cargoLock.lockFile = ./runtime/Cargo.lock;
+        };
         iso-server = server.config.system.build.isoImage;
         iso-desktop = desktop.config.system.build.isoImage;
         iso-server-nes = serverNes.config.system.build.isoImage;

@@ -2,22 +2,34 @@
 
 Run a bounded note operation and inspect its output and receipt after restarting the broker. The candidate uses an unprivileged Linux account, one private state directory and a local Unix socket. Use new disposable data.
 
-From the repo root, build both programs. Run the broker in one terminal and use the same state path from another.
+From the repo root, open a shell with both programs in each terminal.
+
+```sh
+nix shell .#local-workspace
+```
+
+With Cargo, build the programs and add them to your shell path instead.
 
 ```sh
 cargo build --locked --manifest-path runtime/Cargo.toml
+export PATH="$PWD/runtime/target/debug:$PATH"
+```
+
+Run the broker in one terminal and use the same state path from another.
+
+```sh
 state="$(mktemp -d)"
-runtime/target/debug/nexosd --state "$state" init first-project
+nexosd --state "$state" init first-project
 printf '%s\n' 'Review notes for the next release' > "$state/input.txt"
 printf 'State directory for this demo: %s\n' "$state"
-runtime/target/debug/nexosd --state "$state" serve --disposable
+nexosd --state "$state" serve --disposable
 ```
 
 ```sh
 # Set state to the path printed by the broker terminal.
-runtime/target/debug/nexosctl --state "$state" capabilities first-project
-runtime/target/debug/nexosctl --state "$state" write first-project release-notes "$state/input.txt"
-runtime/target/debug/nexosctl --state "$state" status first-project release-notes
+nexosctl --state "$state" capabilities first-project
+nexosctl --state "$state" write first-project release-notes "$state/input.txt"
+nexosctl --state "$state" status first-project release-notes
 ```
 
 The write prints the managed file path, the artifact's SHA-256 digest and the effect receipt. Stop the broker with Ctrl+C, start it again with the same state, and run the status command. An exact write retry with the same key returns the existing applied result. Change the key to intentionally create another note.
