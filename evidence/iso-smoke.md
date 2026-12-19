@@ -1,5 +1,9 @@
 # Live ISO smoke test
 
+## Breeze Dark default
+
+Booted the Desktop and Desktop Nes release configurations in QEMU 10.2.4 with KVM and fresh disks. Both Plasma sessions loaded the `org.kde.breezedark.desktop` global theme, the `BreezeDark` color scheme, the `Breeze` widget style and the `org.kde.breeze` window decoration. Both guests reported an active `update-nexos.timer`. `nix flake check --no-build` and the 27 repository tests passed.
+
 ## Tailscale in Nes flavors
 
 With the shared Nes profile change and pinned Nixpkgs `0dc498bfe49baeb18b0f9891e800b53bb2603193`, evaluated all four installed and live configurations. Both Nes flavors include the Tailscale CLI and enable its service by default. The two standard configurations evaluate the service as disabled.

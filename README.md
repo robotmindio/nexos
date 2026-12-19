@@ -42,7 +42,7 @@ On an `x86_64` Linux host with Nix installed, run the build script for the flavo
 | NexOS Server Nes Flavor | NexOS Server plus terminal Emacs and Tailscale |
 | NexOS Desktop Nes Flavor | NexOS Desktop plus terminal Emacs and Tailscale from Server Nes Flavor |
 
-The desktop flavors default to the [Klassy](https://github.com/paulmcauley/klassy) Kite Light theme with a bottom panel and the bundled **Opal Fruits** preset for KWin window decorations. These defaults apply to the live desktop and disk installations. Users can change their own look in System Settings.
+Both desktop flavors use **Breeze Dark** by default on the live desktop and in disk installations. Theme selections made in System Settings take precedence.
 
 ```bash
 ./build-iso.sh server       # result-server/iso/
@@ -115,7 +115,7 @@ If the new generation fails to boot, choose the previous generation from the boo
 
 ### Set the Desktop Nes Flavor wallpaper
 
-NexOS Desktop Nes Flavor uses the same wallpaper as NexOS Desktop. To give it a shared default later, add `nexos.wallpaper = ./my-wallpaper.png;` in [the Desktop Nes profile](profiles/desktop-nes.nix), put the PNG next to the profile, and include both in a release. Plasma uses the image as the Klassy Kite Light default and keeps custom wallpaper selections.
+NexOS Desktop Nes Flavor uses the same wallpaper as NexOS Desktop. To give it a shared default later, add `nexos.wallpaper = ./my-wallpaper.png;` in [the Desktop Nes profile](profiles/desktop-nes.nix), put the PNG next to the profile, and include both in a release. Plasma uses the image with Breeze Dark and keeps custom wallpaper selections.
 
 Add shared Nes packages and settings in [the Server Nes profile](profiles/server-nes.nix). Both Nes flavors use this profile.
 
