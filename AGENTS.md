@@ -18,7 +18,7 @@ Existing authorization persists across sessions. Do not request it again for rou
 
 ## Implementation rules
 
-- Deliver observable vertical behavior. P01 already executes a real bounded local operation through admission and effect recording; subsequent work strengthens and extends it.
+- Deliver observable vertical behavior. P01 requires a real bounded local operation through admission and effect recording. Subsequent work strengthens and extends it.
 - Keep one canonical owner for authority, admission accounting and operational state. A module boundary does not justify another daemon. Prefer the specified modular runtime, narrow helper and isolated workers.
 - Inspect the smallest relevant RobotMind surface at a pinned revision. Reuse or extend suitable existing contracts; document a measured mismatch before rejecting them. Never create a second Bifrost or a parallel generic workflow engine. Existing discovery evidence is recorded in [INTEGRATION.md](docs/INTEGRATION.md); it is not integration qualification.
 - Preserve local deterministic bootstrap without optional remote services. A bounded local task journal supports offline recovery; it is not a reason to clone distributed orchestration.

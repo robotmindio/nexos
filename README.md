@@ -8,7 +8,7 @@ The reference direction is upstream Linux with a portable user-space runtime. Ni
 
 ## What is in this repository
 
-This repository contains the engineering specification, execution program, NixOS live editions and the first local workspace candidate. The specification validator checks schemas, examples, dependencies, requirement coverage, evidence records and documentation references.
+This repository contains the engineering specification, execution program and NixOS live editions for VM development. The specification validator checks schemas, examples, dependencies, requirement coverage, evidence records and documentation references. The NexOS runtime is still pending.
 
 | Area | Start here |
 | --- | --- |
@@ -26,8 +26,6 @@ This repository contains the engineering specification, execution program, NixOS
 | Primary technical sources | [Source register](docs/SOURCES.md) |
 
 ## First integrated result
-
-The [local workspace candidate](runtime/README.md) runs a bounded note-writing operation, records the artifact and receipt, and recovers the result after a broker restart. It is available through `nix shell .#local-workspace` on x86_64 Linux.
 
 Create a managed workspace, run a real typed operation under bounded authority, inspect its receipts, branch managed state, validate/promote a change, interrupt/recover a task and resume from a persistent shell. Core use remains available with inference disabled. A separate AI milestone adds a real model, authorized context, adaptive plans and independently verified outcomes.
 
@@ -178,7 +176,7 @@ python3 scripts/validate_spec.py --report evidence/spec-validation.json
 python3 -m unittest discover -s scripts/tests -v
 ```
 
-The checked-in report records the inputs checked and tool versions. Re-run it after edits. Runtime qualification follows the acceptance checks and evidence in the [engineering program](program/PROGRAM.md).
+The checked-in report records the inputs checked and tool versions. Re-run it after edits. The 15 engineering packages and seven release profiles remain pending; successful specification checks do not change those states.
 
 ## Begin implementation
 
