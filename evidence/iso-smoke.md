@@ -1,5 +1,13 @@
 # Live ISO smoke test
 
+## Desktop update controls
+
+A Desktop guest opened **System Settings → NexOS** and displayed its installed release, the last check timestamp and the result of a real check against `stable`. **Check now** opened the dedicated administrator authentication prompt. Cancelling kept the previous check timestamp. Authenticating started `update-nexos.service` and advanced the displayed timestamp when the service completed. The panel retained the restart prompt when the next boot generation selected Desktop Nes. An invalid flake caused a failed check and left the lock file byte-identical. The kernel restart notice was checked against the booted/current kernel paths without changing kernels in the guest.
+
+## Desktop Firefox defaults
+
+Evaluated the live and installed configuration for all four flavors. Both desktops include the Firefox policies and the bundled uBlock Origin extension. The Server flavors evaluate Firefox as disabled. In a NexOS Desktop QEMU/KVM guest without a NIC, Firefox 160.0.1 reported sponsored shortcuts, stories and address-bar suggestions disabled on a new profile. Signed uBlock Origin 1.77.4 installed and was active at first launch. Disabling and removing it persisted across browser restarts.
+
 ## Breeze Dark default
 
 Booted the Desktop and Desktop Nes release configurations in QEMU 10.2.4 with KVM and fresh disks. Both Plasma sessions loaded the `org.kde.breezedark.desktop` global theme, the `BreezeDark` color scheme, the `Breeze` widget style and the `org.kde.breeze` window decoration. Both guests reported an active `update-nexos.timer`. `nix flake check --no-build` and the 27 repository tests passed.

@@ -131,6 +131,8 @@ Both Nes flavors include the Tailscale command and start its service at boot. Ru
 
 Systems installed by either guided installer or the unattended VM launcher track the NexOS `stable` channel. The updater checks for a published release and applies it using the machine’s selected flavor. The timer schedules a check five minutes after boot plus hourly checks, with a randomized delay of up to ten minutes. The updater records the release in `/etc/nixos/flake.lock` after the new generation activates successfully.
 
+On a managed desktop, open **System Settings → NexOS** to see the installed release, last check, result and any restart prompt. **Check now** runs the same updater as the automatic timer.
+
 Run these commands in Konsole or a terminal on the NexOS machine.
 
 | To see or do this | Command |
