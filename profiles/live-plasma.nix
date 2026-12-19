@@ -1,4 +1,4 @@
-{ pkgs, ... }:
+{ config, lib, pkgs, ... }:
 
 let
   startInstaller = pkgs.writeShellScript "start-nexos-installer" ''
@@ -39,6 +39,14 @@ in
           substituteInPlace branding/nixos/branding.desc \
             --replace-fail NixOS NexOS \
             --replace-fail '"''${NAME}"' NexOS
+        '' + lib.optionalString (config.nexos.flavor == "desktop-nes") ''
+          cat >> config/modules/keyboard.conf <<'EOF'
+
+          useLocale1: true
+          guessLayout: false
+          EOF
+          substituteInPlace modules/nixos/main.py \
+            --replace-fail '  console.keyMap = "@@vconsole@@";' '  # The Nes profile derives the console keymap from XKB.'
         '';
       });
     })
@@ -58,6 +66,7 @@ in
   '';
 
   environment.etc."nexos/install/plasma.nix".source = ./plasma.nix;
+  environment.etc."nexos/install/kwin-pointer-default.patch".source = ./kwin-pointer-default.patch;
   environment.etc."nexos/install/plasma-appimages.nix".source = ./plasma-appimages.nix;
   environment.etc."nexos/install/nexos-appimage.py".source = ./nexos-appimage.py;
 }

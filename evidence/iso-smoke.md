@@ -4,6 +4,26 @@
 
 Booted the Desktop and Desktop Nes release configurations in QEMU 10.2.4 with KVM and fresh disks. Both Plasma sessions loaded the `org.kde.breezedark.desktop` global theme, the `BreezeDark` color scheme, the `Breeze` widget style and the `org.kde.breeze` window decoration. Both guests reported an active `update-nexos.timer`. `nix flake check --no-build` and the 27 repository tests passed.
 
+Evaluated both live and installed Desktop flavors with `org.kde.breezedark.desktop` as the default global theme. The two Server flavors evaluated without a Plasma theme. `nix flake check --no-build` passed.
+
+A Desktop Nes VM booted with Klassy Kite Light on the old configuration. The same disk booted with the new configuration and Plasma loaded the `BreezeDark` color scheme, the `Breeze` widget style and the `org.kde.breeze` window decoration. The test user's home file persisted. Selecting Breeze Twilight through Plasma's theme tool and restarting preserved that selection. A separate guest with `nexos.wallpaper` set showed the supplied NexOS image with Breeze Dark. The guests used QEMU 10.2.4 with KVM and the patched KWin wrapper in a stock Plasma session.
+
+## Desktop and Nes defaults
+
+The release configuration replaces only the KWin package used by the Wayland session at the top of the KDE package set. The Desktop and Desktop Nes guests both ran the patched compositor and reported animation duration factor `0`, natural scrolling, and default and active pointer speed `0.4` on synthetic mice and touchpads. A per-device switch to `-0.2` took precedence over the system default. The Desktop Nes guest also reported English (Dvorak) and the console mapped Caps Lock to Control. The VM builds reused the other Plasma packages.
+
+Evaluated the four installed flavors at base `009500e` with the local settings changes and pinned Nixpkgs `0dc498bfe49baeb18b0f9891e800b53bb2603193`. Both Nes flavors include terminal Emacs. Every managed flavor enables the hourly NexOS update timer. A host with an explicit French console keymap retained that keymap when evaluated with Desktop Nes.
+
+A Desktop Nes guest running QEMU 10.2.4 with KVM and no NIC reported **English (Dvorak)** through KWin. The keymap returned by `xkbcli dump-keymap-wayland` mapped `<AD01>` to `apostrophe` and `<CAPS>` to `Control_L`. The active virtual console mapped keycode 16 to apostrophe and keycode 58 to Control. Plasma read `AnimationDurationFactor=0`. The guest reported GNU Emacs 30.2 and an active `update-nexos.timer`. KWin recognized the synthetic relative mouse and touchpad and reported natural scrolling enabled on both. Stock KWin 6.6.6 reported speed `0` on both despite the configured `0.4`, which led to the downstream defaults patch. The pinned KWin header defines the range as −1 to 1.
+
+The pointer test used the exact patched KWin package from the Desktop profile through the NixOS Wayland wrapper in a Desktop Nes guest. The running process resolved to `/nix/store/7x8894risdmgbx1223jivdfjpb8424rx-kwin-6.6.6/bin/.kwin_wayland-wrapped`. Both devices reported D-Bus `defaultPointerAcceleration=0.4`, `pointerAcceleration=0.4` and `naturalScroll=true`. After setting the speed to `-0.2` and rebooting, both devices kept `-0.2` as their active value and `0.4` as their default. The fixture used the rest of the stock Plasma packages. `nix flake check --no-build` evaluated the full profiles and live images. The full build was stopped during the downstream `plasma-workspace` rebuild after the targeted KWin test passed.
+
+The Desktop Nes Calamares extension built with `useLocale1: true` and `guessLayout: false`. The evaluated live image supplies `us(dvorak)` and `ctrl:nocaps` to locale1. The Nes profile derives its default virtual console map from the keyboard selection recorded by the installer.
+
+The [NexOS wallpaper](../assets/wallpapers/nexos.png) was generated with ImageGen, saved as a 1672 × 941 RGB PNG and checked visually. Its SHA-256 is `3c037b0867b25b15e5bdce4a06f0b30e1643c2a19f3b70944b2db79cebdf7576`.
+
+> Create an original landscape 16:9 desktop wallpaper for NexOS. Quiet layered mountain ridgelines in midnight blue and muted teal, with a subtle warm glow at the distant horizon. Clean silhouettes, softly textured surfaces, and broad low-detail areas where desktop icons remain legible. Edge-to-edge composition. No text, logo, watermark, UI, or borders.
+
 ## Tailscale in Nes flavors
 
 With the shared Nes profile change and pinned Nixpkgs `0dc498bfe49baeb18b0f9891e800b53bb2603193`, evaluated all four installed and live configurations. Both Nes flavors include the Tailscale CLI and enable its service by default. The two standard configurations evaluate the service as disabled.

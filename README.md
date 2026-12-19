@@ -44,6 +44,8 @@ On an `x86_64` Linux host with Nix installed, run the build script for the flavo
 
 Both desktop flavors use **Breeze Dark** by default on the live desktop and in disk installations. Theme selections made in System Settings take precedence.
 
+Both desktop flavors disable Plasma animations by default. Mice and touchpads default to natural scrolling and a pointer speed of `0.4` on the libinput scale of −1 to 1. Both Nes flavors default to US Dvorak with Caps Lock mapped to Control. Existing per-device, user and machine settings take precedence over the flavor defaults.
+
 ```bash
 ./build-iso.sh server       # result-server/iso/
 ./build-iso.sh desktop      # result-desktop/iso/
@@ -115,7 +117,7 @@ If the new generation fails to boot, choose the previous generation from the boo
 
 ### Set the Desktop Nes Flavor wallpaper
 
-NexOS Desktop Nes Flavor uses the same wallpaper as NexOS Desktop. To give it a shared default later, add `nexos.wallpaper = ./my-wallpaper.png;` in [the Desktop Nes profile](profiles/desktop-nes.nix), put the PNG next to the profile, and include both in a release. Plasma uses the image with Breeze Dark and keeps custom wallpaper selections.
+Download the [NexOS wallpaper](assets/wallpapers/nexos.png) and select it with **Add Image** in Plasma’s desktop wallpaper settings. To use it as the shared Desktop Nes Flavor default, set `nexos.wallpaper = ../assets/wallpapers/nexos.png;` in [the Desktop Nes profile](profiles/desktop-nes.nix) and include the change in a release. Plasma uses the image with Breeze Dark and keeps custom wallpaper selections.
 
 Add shared Nes packages and settings in [the Server Nes profile](profiles/server-nes.nix). Both Nes flavors use this profile.
 

@@ -1,0 +1,13 @@
+diff --git a/src/backends/libinput/device.h b/src/backends/libinput/device.h
+--- a/src/backends/libinput/device.h
++++ b/src/backends/libinput/device.h
+@@ -532,3 +532,3 @@ public:
+     {
+-        return m_defaultPointerAcceleration;
++        return defaultValue("PointerAcceleration", m_defaultPointerAcceleration);
+     }
+@@ -546,3 +546,3 @@ public:
+     {
+-        return QString::number(m_pointerAcceleration, 'f', 3);
++        return QString::number(defaultPointerAcceleration(), 'f', 3);
+     }

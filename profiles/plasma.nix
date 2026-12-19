@@ -35,6 +35,18 @@ in
   };
 
   config = {
+    nixpkgs.overlays = [
+      (_: previous: {
+        # The patch changes the Wayland compositor's default lookup without changing its ABI.
+        # Keep the package scope used to build the other Plasma components.
+        kdePackages = previous.kdePackages // {
+          kwin = previous.kdePackages.kwin.overrideAttrs (old: {
+            patches = (old.patches or [ ]) ++ [ ./kwin-pointer-default.patch ];
+          });
+        };
+      })
+    ];
+
     hardware.graphics.enable = true;
     services.desktopManager.plasma6.enable = true;
     services.displayManager.plasma-login-manager.enable = true;
@@ -45,7 +57,17 @@ in
     environment.etc = {
       "xdg/kdeglobals".text = ''
         [KDE]
+        AnimationDurationFactor=0
         LookAndFeelPackage=${theme}
+      '';
+      "xdg/kcminputrc".text = ''
+        [Libinput][Defaults][Pointer]
+        PointerAcceleration=0.4
+        NaturalScroll=true
+
+        [Libinput][Defaults][Touchpad]
+        PointerAcceleration=0.4
+        NaturalScroll=true
       '';
     };
   };
