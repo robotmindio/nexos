@@ -53,6 +53,8 @@ Run `git --version` in the console or in Konsole on the Plasma desktop. To leave
 
 Run an AppImage from either edition with `appimage-run ./Application.AppImage`.
 
+In Plasma, right-click a local AppImage in Dolphin and choose **Run AppImage**. Choose **Add AppImage to Launcher** to create an application shortcut with a name you choose. The shortcut points to the original file, so keep it in the location you selected.
+
 ## Install an edition to disk
 
 Boot the ISO for the edition you want and connect to the internet. Both guided installers use the NexOS `stable` channel and enable automatic updates after installation.
@@ -79,7 +81,7 @@ Boot the desired edition and use the [NixOS manual installation steps](https://n
 
 ```bash
 sudo nixos-generate-config --root /mnt
-sudo install -m 0644 /etc/nexos/install/*.nix /mnt/etc/nixos/
+sudo install -m 0644 /etc/nexos/install/* /mnt/etc/nixos/
 ```
 
 Add `./edition.nix` to the `imports` list in `/mnt/etc/nixos/configuration.nix` alongside `./hardware-configuration.nix`. Finish configuring the bootloader and user accounts for your machine, then run the installer with the Nixpkgs source bundled in the ISO.
