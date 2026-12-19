@@ -46,6 +46,8 @@ Both desktop flavors use **Breeze Dark** by default on the live desktop and in d
 
 Both desktop flavors disable Plasma animations by default. Mice and touchpads default to natural scrolling and a pointer speed of `0.4` on the libinput scale of −1 to 1. Both Nes flavors default to US Dvorak with Caps Lock mapped to Control. Existing per-device, user and machine settings take precedence over the flavor defaults.
 
+Firefox on both desktop flavors ships with sponsored suggestions disabled and uBlock Origin installed. Users can manage the extension in Firefox's Add-ons Manager.
+
 ```bash
 ./build-iso.sh server       # result-server/iso/
 ./build-iso.sh desktop      # result-desktop/iso/

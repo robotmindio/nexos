@@ -66,6 +66,7 @@ in
   '';
 
   environment.etc."nexos/install/plasma.nix".source = ./plasma.nix;
+  environment.etc."nexos/install/firefox.nix".source = ./firefox.nix;
   environment.etc."nexos/install/kwin-pointer-default.patch".source = ./kwin-pointer-default.patch;
   environment.etc."nexos/install/plasma-appimages.nix".source = ./plasma-appimages.nix;
   environment.etc."nexos/install/nexos-appimage.py".source = ./nexos-appimage.py;
