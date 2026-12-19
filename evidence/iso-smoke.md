@@ -1,5 +1,13 @@
 # Live ISO smoke test
 
+## Plasma AppImage actions
+
+Built the Plasma ISO from `3063235`. ISO SHA-256 is `07a3b1a733d49254761f11c70527373aca2eb91dad5d3591f8c644c4128f82e7`.
+
+An offscreen Qt test used the pinned KDE KIO file-action API to load both Dolphin actions for one AppImage. The actions were hidden for a text file and for a multiple-file selection. Triggering Run dispatched to the packaged helper. The development host denied bubblewrap's user namespace, so execution was verified on the rebuilt ISO under QEMU/KVM.
+
+The guest ran a non-executable type 2 fixture whose filename contained spaces, quotes, a percent sign, a dollar sign, and Unicode. With controlled responses to the name dialog, cancelling created no entry and repeated registration left one entry. Launching that desktop entry executed the original AppImage, and a file with an AppImage extension but an invalid header was rejected. `desktop-file-validate` accepted the generated entry.
+
 ## ISO boot menus and live Wi-Fi
 
 Built both ISOs from `91ccffd` with the pinned Nixpkgs revision. In QEMU 8.2.2 with KVM, Console rendered the BIOS menu at 800 × 600 and Plasma rendered the UEFI menu at 1920 × 1200. Both guests continued into their live sessions. An earlier UEFI build printed the countdown token literally. The tested build showed the **Enter to boot** hint.
