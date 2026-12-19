@@ -1,6 +1,6 @@
 {
   "schema_version": "0.1.0",
-  "revision": 1,
+  "revision": 2,
   "packages": {
     "P00": {
       "status": "pending",
@@ -10,7 +10,7 @@
       "blockers": []
     },
     "P01": {
-      "status": "implemented",
+      "status": "pending",
       "lease": null,
       "checkpoint": null,
       "evidence": [],

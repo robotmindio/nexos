@@ -1,6 +1,6 @@
 # Qualification and evidence policy
 
-Status: normative. Specification checks validate documents, schemas and examples. Runtime evidence comes from implementation-specific tests. Specification checks alone cannot update a package or profile to `qualified`.
+Status: normative. Runtime experiences and invariant tests are not yet implemented. The included specification checks validate documents, schemas and examples only. They must never update a package or profile to `qualified` by themselves.
 
 ## 1. Distinct claims
 
@@ -30,7 +30,7 @@ Retain the claim/profile and experience/invariant IDs, actual commands, working 
 
 Use [contract definitions](../contracts/README.md) for machine-readable records and their known limits. Schema validity does not prove record authenticity. The evidence's source revision must match the submitted implementation or carry an explicit accepted impact assessment; a broad `tests passed` sentence is insufficient.
 
-Generated example records are synthetic contract fixtures and must remain labeled as such. Real evidence belongs under [evidence/](evidence/README.md) or a durable authorized artifact store referenced with integrity metadata. The [local workspace evidence](../evidence/p01-local-workspace.md) records component integration.
+No successful runtime evidence is included in this design package. Generated example records are synthetic contract fixtures and must remain labeled as such. Real evidence belongs under [evidence/](evidence/README.md) or a durable authorized artifact store referenced with integrity metadata.
 
 ## 4. Negative checks and crash boundaries
 
@@ -66,4 +66,4 @@ For AI success rates, use a fixed task set with defined postconditions and repor
 
 ## 8. What remains to be implemented
 
-The experience documents specify Given/When/Then behavior and negative paths. Each owning package must add executable runners, fixtures and fault-injection hooks appropriate to the implementation. Run the [local workspace checks](../runtime/README.md) for the first implemented path.
+The experience documents specify Given/When/Then behavior and negative paths. Each owning package must add actual executable runners, fixtures and fault-injection hooks appropriate to the implementation. There is deliberately no fake `nexos` binary, fabricated test transcript or empty pass-all harness. Specification validation is the only executable qualification level delivered at this stage.
