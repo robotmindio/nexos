@@ -1,3 +1,5 @@
+#include "update.h"
+
 #include <QFile>
 #include <QHash>
 #include <QProcess>
@@ -35,10 +37,12 @@ class FlavorSettings : public KQuickConfigModule
     Q_PROPERTY(QString selection READ selection WRITE setSelection NOTIFY selectionChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    Q_PROPERTY(QObject *updates READ updates CONSTANT)
 
 public:
     FlavorSettings(QObject *parent, const KPluginMetaData &data)
         : KQuickConfigModule(parent, data)
+        , updateSettings(this)
     {
         setButtons(Apply);
         process.setProcessChannelMode(QProcess::MergedChannels);
@@ -70,6 +74,7 @@ public:
     QString selection() const { return selected; }
     bool busy() const { return process.state() != QProcess::NotRunning; }
     QString status() const { return message; }
+    QObject *updates() { return &updateSettings; }
 
     void setSelection(const QString &value)
     {
@@ -94,7 +99,7 @@ public:
 
     void save() override
     {
-        if (selected.isEmpty() || busy()) {
+        if (selected.isEmpty() || busy() || updateSettings.busy()) {
             return;
         }
         setNeedsSave(false);
@@ -115,6 +120,7 @@ private:
         Q_EMIT statusChanged();
     }
 
+    UpdateSettings updateSettings;
     QProcess process;
     QString selected;
     QString saved;

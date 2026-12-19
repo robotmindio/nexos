@@ -7,9 +7,9 @@ include(KDEInstallDirs)
 include(KDECompilerSettings NO_POLICY_SCOPE)
 include(KDECMakeSettings)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Quick)
+find_package(Qt6 REQUIRED COMPONENTS Core DBus Quick)
 find_package(KF6 REQUIRED COMPONENTS CoreAddons KCMUtils)
 
-kcmutils_add_qml_kcm(kcm_nexos SOURCES flavor.cpp)
-target_compile_definitions(kcm_nexos PRIVATE NEXOS_FLAVOR="${NEXOS_FLAVOR}")
-target_link_libraries(kcm_nexos PRIVATE Qt6::Quick KF6::CoreAddons KF6::KCMUtilsQuick)
+kcmutils_add_qml_kcm(kcm_nexos SOURCES flavor.cpp update.cpp update.h)
+target_compile_definitions(kcm_nexos PRIVATE NEXOS_FLAVOR="${NEXOS_FLAVOR}" NEXOS_START_UPDATE="${NEXOS_START_UPDATE}")
+target_link_libraries(kcm_nexos PRIVATE Qt6::DBus Qt6::Quick KF6::CoreAddons KF6::KCMUtilsQuick)

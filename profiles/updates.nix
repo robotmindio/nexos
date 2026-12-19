@@ -12,7 +12,13 @@ let
     runtimeInputs = [ config.nix.package pkgs.nixos-rebuild-ng pkgs.coreutils pkgs.diffutils pkgs.gnused pkgs.util-linux ];
     text = builtins.readFile ../scripts/nexos-flavor.sh;
   };
-  settings = pkgs.kdePackages.callPackage ./flavor-settings { inherit nexosFlavor; };
+  startUpdate = pkgs.writeShellScriptBin "nexos-check-for-updates" ''
+    if [ "$#" -ne 0 ]; then
+      exit 1
+    fi
+    exec ${lib.getExe' config.systemd.package "systemctl"} start update-nexos.service
+  '';
+  settings = pkgs.kdePackages.callPackage ./flavor-settings { inherit nexosFlavor startUpdate; };
   policy = pkgs.writeTextDir "share/polkit-1/actions/io.robotmind.nexos.flavor.policy" ''
     <?xml version="1.0" encoding="UTF-8"?>
     <policyconfig>
@@ -27,11 +33,22 @@ let
         </defaults>
         <annotate key="org.freedesktop.policykit.exec.path">${lib.getExe nexosFlavor}</annotate>
       </action>
+      <action id="io.robotmind.nexos.update">
+        <description>Check for and apply NexOS updates</description>
+        <message>Administrator authentication is required to update NexOS.</message>
+        <icon_name>system-software-update</icon_name>
+        <defaults>
+          <allow_any>no</allow_any>
+          <allow_inactive>no</allow_inactive>
+          <allow_active>auth_admin</allow_active>
+        </defaults>
+        <annotate key="org.freedesktop.policykit.exec.path">${lib.getExe startUpdate}</annotate>
+      </action>
     </policyconfig>
   '';
 in
 {
-  environment.systemPackages = [ updateNexos nexosFlavor ] ++ lib.optionals graphical [ settings policy ];
+  environment.systemPackages = [ updateNexos nexosFlavor ] ++ lib.optionals graphical [ settings policy startUpdate ];
 
   systemd.services.update-nexos = {
     description = "Apply the current stable NexOS release";

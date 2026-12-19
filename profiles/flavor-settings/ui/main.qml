@@ -9,7 +9,7 @@ KCM.SimpleKCM {
             id: flavor
             Kirigami.FormData.label: qsTr("Flavor")
             Accessible.name: qsTr("Flavor")
-            enabled: !kcm.busy
+            enabled: !kcm.busy && !kcm.updates.busy
             textRole: "label"
             valueRole: "id"
             implicitContentWidthPolicy: Controls.ComboBox.WidestText
@@ -29,6 +29,49 @@ KCM.SimpleKCM {
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: kcm.status
+        }
+
+        Kirigami.Separator {
+            Kirigami.FormData.isSection: true
+            Kirigami.FormData.label: qsTr("Updates")
+        }
+
+        Controls.Label {
+            Kirigami.FormData.label: qsTr("Installed release")
+            textFormat: Text.PlainText
+            text: kcm.updates.release
+        }
+
+        Controls.Label {
+            Kirigami.FormData.label: qsTr("Last check")
+            text: kcm.updates.lastCheck
+        }
+
+        Controls.Label {
+            Kirigami.FormData.label: qsTr("Last result")
+            width: Math.min(implicitWidth, Kirigami.Units.gridUnit * 26)
+            wrapMode: Text.Wrap
+            text: kcm.updates.result
+        }
+
+        Controls.Button {
+            text: qsTr("Check now")
+            enabled: !kcm.busy && !kcm.updates.busy && kcm.updates.enrolled
+            onClicked: kcm.updates.checkNow()
+        }
+
+        Controls.Label {
+            visible: text.length > 0
+            width: Math.min(implicitWidth, Kirigami.Units.gridUnit * 26)
+            wrapMode: Text.Wrap
+            text: kcm.updates.busy ? qsTr("Checking for or applying updates…") : kcm.updates.requestError
+        }
+
+        Controls.Label {
+            visible: kcm.updates.restartRequired
+            width: Math.min(implicitWidth, Kirigami.Units.gridUnit * 26)
+            wrapMode: Text.Wrap
+            text: qsTr("Restart to use the updated kernel.")
         }
     }
 }
