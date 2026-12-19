@@ -1,0 +1,9 @@
+{
+  "KPlugin": {
+    "Name": "NexOS",
+    "Description": "Change the NexOS flavor",
+    "Icon": "preferences-system"
+  },
+  "X-KDE-Keywords": "NexOS,flavor,edition,server,workstation",
+  "X-KDE-System-Settings-Parent-Category": "system-administration"
+}

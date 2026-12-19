@@ -1,4 +1,4 @@
-{ lib, pkgs, ... }:
+{ config, lib, pkgs, ... }:
 
 {
   imports = [ ./live-install.nix ];
@@ -7,7 +7,9 @@
     (pkgs.writeShellApplication {
       name = "install-nexos";
       runtimeInputs = with pkgs; [ dosfstools e2fsprogs jq openssl util-linux ];
-      text = builtins.readFile ../scripts/install-console.sh;
+      text = ''
+        edition=${lib.escapeShellArg config.nexos.flavorName}
+      '' + builtins.readFile ../scripts/install-console.sh;
     })
   ];
 

@@ -1,17 +1,40 @@
 { config, lib, pkgs, ... }:
 
 {
-  networking.hostName = lib.mkDefault "nexos";
+  options.nexos = {
+    flavor = lib.mkOption {
+      type = lib.types.enum [ "server" "desktop" "server-nes" "desktop-nes" ];
+      default = "server";
+      description = "The installed NexOS flavor.";
+    };
+    flavorName = lib.mkOption {
+      type = lib.types.str;
+      readOnly = true;
+      default = {
+        server = "NexOS Server";
+        desktop = "NexOS Desktop";
+        server-nes = "NexOS Server Nes Flavor";
+        desktop-nes = "NexOS Desktop Nes Flavor";
+      }.${config.nexos.flavor};
+      description = "The display name of the installed NexOS flavor.";
+    };
+  };
 
-  environment.systemPackages = [
-    pkgs.git
-  ];
+  config = {
+    networking.hostName = lib.mkDefault "nexos";
 
-  boot.zfs.forceImportRoot = false;
-  programs.appimage.enable = true;
+    environment.systemPackages = [
+      pkgs.git
+    ];
 
-  environment.etc."nexos-release".text = ''
-    NAME=NexOS
-    HOSTNAME=${config.networking.hostName}
-  '';
+    boot.zfs.forceImportRoot = false;
+    programs.appimage.enable = true;
+
+    environment.etc."nexos-release".text = ''
+      NAME=NexOS
+      HOSTNAME=${config.networking.hostName}
+      FLAVOR=${config.nexos.flavor}
+      FLAVOR_NAME=${lib.escapeShellArg config.nexos.flavorName}
+    '';
+  };
 }

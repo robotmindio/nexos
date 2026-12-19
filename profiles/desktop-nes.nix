@@ -1,0 +1,3 @@
+{
+  nexos.flavor = "desktop-nes";
+}

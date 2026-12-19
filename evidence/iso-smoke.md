@@ -1,5 +1,43 @@
 # Live ISO smoke test
 
+## Tailscale in Nes flavors
+
+With the shared Nes profile change and pinned Nixpkgs `0dc498bfe49baeb18b0f9891e800b53bb2603193`, evaluated all four installed and live configurations. Both Nes flavors include the Tailscale CLI and enable its service by default. The two standard configurations evaluate the service as disabled.
+
+Booted the installed Server Nes configuration in QEMU 10.2.4 with KVM, two vCPUs, 1536 MiB RAM and no NIC. `systemctl is-active tailscaled.service` returned `active`, `tailscale version` reported `1.104.5`, and `tailscale status --json` reported `NeedsLogin`. `systemctl list-timers --no-pager update-nexos.timer` showed the scheduled check and `systemctl show update-nexos.service -p Type` returned `oneshot`. The ISO digests in the next section refer to the preceding build.
+
+## Server, Desktop and Nes flavors
+
+Evaluated all four live and installed configurations with Nixpkgs `0dc498bfe49baeb18b0f9891e800b53bb2603193`. The Server configurations are headless and the Desktop configurations enable Plasma. In the installed configurations, the package list of each Nes flavor adds only `emacs-nox` to its corresponding standard flavor. Both Desktop configurations use the standard Plasma wallpaper defaults.
+
+Built the following images with `./build-iso.sh server-nes` and `./build-iso.sh desktop-nes` from `vm-launcher` at `cc964e19c6baf2dfafc793e4c2ef4bff9b3e10d1` with the flavor changes. Booted both under QEMU 8.2.2 BIOS with KVM, two vCPUs and no disk or NIC. Both reported their new names and ran GNU Emacs 30.2 in batch mode. Server Nes Flavor booted headless and Desktop Nes Flavor exposed the Plasma shell.
+
+| ISO | SHA-256 |
+| --- | --- |
+| NexOS Server Nes Flavor | `e0894e3cea5d3085216a8a0a88f0261be63f6ff69df4f32e03d602ef008a9784` |
+| NexOS Desktop Nes Flavor | `b9a9e1af029cafdd4b04dbfcb151bf32b752572d7e2f8c476da9ce5677c377ab` |
+
+An installed QEMU 10.2.4 guest started with the legacy `nexos.nixosModules.plasma` import and reported NexOS Desktop. The chooser displayed all four new names. The first switch attempt exceeded the 240-second test watchdog during cold Nix evaluation while the desktop ISO was building. A retry with `nexos-flavor desktop-nes` prepared the next generation. The same disk booted as NexOS Desktop Nes Flavor with the fixture's home file, Plasma, the KDE settings module and Emacs 30.2. The installed fixture used QEMU direct kernel boot with an external boot hook.
+
+The code diff from the base revision, as produced by `git diff --binary -- .gitignore build-iso.sh flake.nix nexos.nix profiles scripts`, has SHA-256 `621febd1fc24a22977263dd73d0de2e79c7b700ff89c9a172d97e7b60178f445`.
+
+## Initial flavor picker
+
+Built with `./build-iso.sh personal-server` and `./build-iso.sh personal-workstation` from `vm-launcher` at `cc964e19c6baf2dfafc793e4c2ef4bff9b3e10d1` with the personal flavor patch and Nixpkgs `0dc498bfe49baeb18b0f9891e800b53bb2603193`. Booted both in BIOS-mode QEMU 8.2.2 with KVM, two vCPUs, no disk and no NIC. Personal Server used 1536 MiB, reported its flavor, ran Git 2.54.0 and lacked the Plasma shell executable. Personal Workstation used 3584 MiB, reported its flavor, ran Git 2.54.0 and exposed both the Plasma shell and the bundled wallpaper file.
+
+| ISO | SHA-256 |
+| --- | --- |
+| Personal Server | `bb8ac8b51a3a6ec633ae5e1b0ad8161633a888b3a01ad567214b3b6a7d5bd58b` |
+| Personal Workstation | `e862040392600854bb5f4e99026220cb9fd19f25aad8aba0351c9b2f1e7be095` |
+
+Opened the NexOS page through Plasma System Settings in an installed QEMU 10.2.4 guest. The packaged `nexos-flavor` command staged and selected Personal Workstation from a Plasma installation, then Personal Server from the same disk. The test used both guided-install and VM-launcher flake layouts. The running system stayed on its original flavor until shutdown. Both subsequent boots reported the requested flavor. The test account kept a home file, a user-installed Git profile, a separately configured Hello package and its custom Plasma wallpaper selection. Personal Server booted without the Plasma shell. The command rejected a non-root caller and an invalid flavor, and the invalid request left the installed flake byte for byte unchanged.
+
+Searching for **flavor** found the NexOS page in System Settings. Selecting **Plasma** and pressing **Apply** prompted for administrator authentication. Cancelling kept Apply available for a retry. Authenticating saved the Plasma module selection and prepared the Plasma boot generation. The page prompted for a restart. The test prompted a change to the authorization failure message, and the revised KDE module built successfully.
+
+The installed fixture used an external boot hook and QEMU direct kernel boot. The first workstation ISO assembly ran out of disk space while building a separate full-disk VM image. Cancelling that fixture build and switching to a guest with a host-backed Nix store freed space for the successful ISO retry.
+
+The final code diff from the base revision, as produced by `git diff --binary -- .gitignore build-iso.sh flake.nix nexos.nix profiles scripts`, has SHA-256 `5e4ac63806ae2a37bcc6d98fd8b2d2edaa83f03560fdb418a25d2776624ac4cb`.
+
 ## Plasma AppImage actions
 
 Built the Plasma ISO from `3063235`. ISO SHA-256 is `07a3b1a733d49254761f11c70527373aca2eb91dad5d3591f8c644c4128f82e7`.

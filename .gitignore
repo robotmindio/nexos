@@ -3,3 +3,9 @@ __pycache__/
 .venv/
 /result
 /result-plasma
+/result-server
+/result-desktop
+/result-server-nes
+/result-desktop-nes
+/result-personal-server
+/result-personal-workstation

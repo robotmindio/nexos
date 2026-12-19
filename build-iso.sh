@@ -5,11 +5,12 @@ edition=${1-console}
 case "$edition" in
     console) result=result ;;
     plasma) result=result-plasma ;;
+    server|desktop|server-nes|desktop-nes|personal-server|personal-workstation) result="result-$edition" ;;
     *) result= ;;
 esac
 
 if [[ $# -gt 1 || -z $result ]]; then
-    printf 'Usage: %s [console|plasma]\n' "$0" >&2
+    printf 'Usage: %s [server|desktop|server-nes|desktop-nes]\n' "$0" >&2
     exit 2
 fi
 

@@ -1,10 +1,14 @@
 { config, pkgs, ... }:
 
 let
-  edition = if config.services.desktopManager.plasma6.enable then "plasma" else "base";
+  edition = {
+    server = "base";
+    desktop = "plasma";
+  }.${config.nexos.flavor} or config.nexos.flavor;
+  release = "github:robotmindio/nexos/stable";
   installedFlake = pkgs.writeText "nexos-install-flake.nix" ''
     {
-      inputs.nexos.url = "github:robotmindio/nexos/stable";
+      inputs.nexos.url = "${release}";
       inputs.nixpkgs.follows = "nexos/nixpkgs";
 
       outputs = { nexos, nixpkgs, ... }: {
@@ -25,6 +29,12 @@ in
   nix.settings.experimental-features = [ "nix-command" "flakes" ];
 
   environment.systemPackages = [
+    (pkgs.writeShellApplication {
+      name = "nexos-check-release";
+      text = ''
+        nix eval --refresh --raw '${release}#nixosModules.${edition}' --apply builtins.typeOf >/dev/null
+      '';
+    })
     (pkgs.writeShellApplication {
       name = "nexos-install-system";
       text = ''

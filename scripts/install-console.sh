@@ -24,7 +24,7 @@ available_disks() {
                 all(.mountpoints[]?; . == null)))]'
 }
 
-printf '\nInstall NexOS Console\n\n'
+printf '\nInstall %s\n\n' "$edition"
 disks=$(available_disks)
 mapfile -t disk_paths < <(jq -r '.[].path' <<< "$disks")
 (( ${#disk_paths[@]} > 0 )) ||
@@ -78,7 +78,7 @@ done
 password_hash=$(printf '%s\n' "$password" | openssl passwd -6 -stdin)
 unset password repeated
 
-printf '\nNexOS Console will be installed on %s for %s@%s.\n' "$disk" "$username" "$hostname"
+printf '\n%s will be installed on %s for %s@%s.\n' "$edition" "$disk" "$username" "$hostname"
 read -r -p "Type ERASE $disk to erase the disk and install (Enter to cancel): " answer
 if [[ $answer != "ERASE $disk" ]]; then
     printf 'Installation cancelled.\n'
@@ -86,8 +86,8 @@ if [[ $answer != "ERASE $disk" ]]; then
 fi
 
 printf '\nChecking access to the NexOS stable release…\n'
-nix flake metadata github:robotmindio/nexos/stable >/dev/null ||
-    fail 'Could not reach the NexOS release. Connect to the internet and try again.'
+nexos-check-release ||
+    fail 'Could not find this flavor on NexOS stable. Check your connection and the release.'
 
 root=$(mktemp -d /mnt/nexos.XXXXXXXX)
 cleanup() {
@@ -171,7 +171,7 @@ $boot_config
 }
 EOF
 
-printf '\nInstalling NexOS Console…\n'
+printf '\nInstalling %s…\n' "$edition"
 nexos-install-system "$root"
 printf '%s:%s\n' "$username" "$password_hash" |
     nixos-enter --root "$root" --command '/nix/var/nix/profiles/system/sw/bin/chpasswd -e'

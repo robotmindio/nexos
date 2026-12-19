@@ -1,6 +1,27 @@
-{ lib, pkgs, ... }:
+{ config, lib, pkgs, ... }:
 
 let
+  wallpaper = config.nexos.wallpaper;
+  klassy = if wallpaper == null then pkgs.klassy else pkgs.symlinkJoin {
+    name = "nexos-klassy";
+    paths = [ pkgs.klassy ];
+    postBuild = ''
+      defaults=share/plasma/look-and-feel/org.kde.klassykitelightbottompanel.desktop/contents/defaults
+      rm "$out/$defaults"
+      cat "${pkgs.klassy}/$defaults" > "$out/$defaults"
+      cat >> "$out/$defaults" <<'EOF'
+
+      [Wallpaper]
+      Image=NexOS
+      EOF
+      package="$out/share/wallpapers/NexOS"
+      install -Dm644 ${wallpaper} "$package/contents/images/5120x2880.png"
+      cat > "$package/metadata.json" <<'EOF'
+      {"KPlugin":{"Id":"NexOS","Name":"NexOS"}}
+      EOF
+    '';
+  };
+
   opalFruits = pkgs.runCommand "klassy-opal-fruits-defaults" { } ''
     export HOME="$TMPDIR"
     export XDG_CONFIG_HOME="$TMPDIR/config"
@@ -22,20 +43,28 @@ in
 {
   imports = [ ./plasma-appimages.nix ];
 
-  hardware.graphics.enable = true;
-  services.desktopManager.plasma6.enable = true;
-  services.displayManager.plasma-login-manager.enable = true;
-  programs.firefox.enable = true;
+  options.nexos.wallpaper = lib.mkOption {
+    type = lib.types.nullOr lib.types.path;
+    default = null;
+    description = "PNG used for the default NexOS Plasma wallpaper.";
+  };
 
-  environment.systemPackages = [ pkgs.klassy (lib.hiPrio opalFruits) ];
+  config = {
+    hardware.graphics.enable = true;
+    services.desktopManager.plasma6.enable = true;
+    services.displayManager.plasma-login-manager.enable = true;
+    programs.firefox.enable = true;
 
-  environment.etc = {
-    "xdg/kwinrc".source = "${opalFruits}/kwinrc";
-    "xdg/klassy/klassyrc".source = "${opalFruits}/klassy/klassyrc";
-    "xdg/kdeglobals".text = ''
-      [KDE]
-      LookAndFeelPackage=org.kde.klassykitelightbottompanel.desktop
-      widgetStyle=Klassy
-    '';
+    environment.systemPackages = [ klassy (lib.hiPrio opalFruits) ];
+
+    environment.etc = {
+      "xdg/kwinrc".source = "${opalFruits}/kwinrc";
+      "xdg/klassy/klassyrc".source = "${opalFruits}/klassy/klassyrc";
+      "xdg/kdeglobals".text = ''
+        [KDE]
+        LookAndFeelPackage=org.kde.klassykitelightbottompanel.desktop
+        widgetStyle=Klassy
+      '';
+    };
   };
 }

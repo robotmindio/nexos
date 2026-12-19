@@ -1,5 +1,5 @@
 {
-  description = "NexOS console and Plasma live images";
+  description = "NexOS live images and installable flavors";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
 
@@ -7,43 +7,73 @@
     let
       system = "x86_64-linux";
       installer = "${nixpkgs}/nixos/modules/installer/cd-dvd";
-      console = nixpkgs.lib.nixosSystem {
+      live = edition: graphical: nixpkgs.lib.nixosSystem {
         inherit system;
         modules = [
-          "${installer}/installation-cd-minimal.nix"
-          self.nixosModules.base
+          self.nixosModules.${edition}
           ./profiles/live-iso.nix
-          ./profiles/live-install-console.nix
-        ];
-      };
-      plasma = nixpkgs.lib.nixosSystem {
-        inherit system;
-        modules = [
+        ] ++ (if graphical then [
           "${installer}/installation-cd-graphical-calamares.nix"
-          self.nixosModules.plasma
-          ./profiles/live-iso.nix
           ./profiles/live-install.nix
           ./profiles/live-plasma.nix
-        ];
+        ] else [
+          "${installer}/installation-cd-minimal.nix"
+          ./profiles/live-install-console.nix
+        ]);
       };
+      server = live "server" false;
+      desktop = live "desktop" true;
+      serverNes = live "server-nes" false;
+      desktopNes = live "desktop-nes" true;
     in
     {
       nixosModules = {
-        base = ./nexos.nix;
-        plasma = { imports = [ self.nixosModules.base ./profiles/plasma.nix ]; };
+        server = ./nexos.nix;
+        desktop = {
+          imports = [ self.nixosModules.server ./profiles/plasma.nix ];
+          nexos.flavor = nixpkgs.lib.mkDefault "desktop";
+        };
+        server-nes = {
+          imports = [ self.nixosModules.server ./profiles/server-nes.nix ];
+        };
+        desktop-nes = {
+          imports = [
+            self.nixosModules.server-nes
+            self.nixosModules.desktop
+            ./profiles/desktop-nes.nix
+          ];
+        };
         updates = ./profiles/updates.nix;
+
+        # Keep module imports in existing installations valid.
+        base = self.nixosModules.server;
+        plasma = self.nixosModules.desktop;
+        personal-server = self.nixosModules.server-nes;
+        personal-workstation = self.nixosModules.desktop-nes;
       };
 
       nixosConfigurations = {
-        nexos = console;
-        nexos-console = console;
-        nexos-plasma = plasma;
+        nexos = server;
+        nexos-server = server;
+        nexos-desktop = desktop;
+        nexos-server-nes = serverNes;
+        nexos-desktop-nes = desktopNes;
+        nexos-console = server;
+        nexos-plasma = desktop;
+        nexos-personal-server = serverNes;
+        nexos-personal-workstation = desktopNes;
       };
 
-      packages.${system} = {
-        iso = self.packages.${system}.iso-console;
-        iso-console = console.config.system.build.isoImage;
-        iso-plasma = plasma.config.system.build.isoImage;
+      packages.${system} = rec {
+        iso-server = server.config.system.build.isoImage;
+        iso-desktop = desktop.config.system.build.isoImage;
+        iso-server-nes = serverNes.config.system.build.isoImage;
+        iso-desktop-nes = desktopNes.config.system.build.isoImage;
+        iso = iso-server;
+        iso-console = iso-server;
+        iso-plasma = iso-desktop;
+        iso-personal-server = iso-server-nes;
+        iso-personal-workstation = iso-desktop-nes;
       };
     };
 }

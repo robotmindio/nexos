@@ -25,6 +25,6 @@ if [[ ! -f $disk ]]; then
 fi
 
 # Standard VGA keeps the guest's preferred mode independent of the GTK window size.
-exec qemu-system-x86_64 -name 'NexOS Plasma' -enable-kvm -smp 2 -m 4096 \
+exec qemu-system-x86_64 -name 'NexOS Desktop' -enable-kvm -smp 2 -m 4096 \
     -nic user,model=virtio -device VGA,xres=1920,yres=1080 \
     -drive "file=${disk//,/,,},format=qcow2,if=virtio"

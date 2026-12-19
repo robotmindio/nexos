@@ -1,10 +1,17 @@
 { pkgs, ... }:
 
 let
+  startInstaller = pkgs.writeShellScript "start-nexos-installer" ''
+    if ! /run/current-system/sw/bin/nexos-check-release; then
+      exec ${pkgs.kdePackages.kdialog}/bin/kdialog --error \
+        'Could not find this flavor on NexOS stable. Check your connection and the release.'
+    fi
+    exec pkexec calamares
+  '';
   desktopItem = pkgs.makeDesktopItem {
     name = "install-nexos";
     desktopName = "Install NexOS";
-    exec = "pkexec calamares";
+    exec = "${startInstaller}";
     icon = "calamares";
     categories = [ "System" ];
   };

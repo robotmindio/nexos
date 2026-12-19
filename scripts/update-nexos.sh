@@ -20,6 +20,15 @@ if ! is_stable_lock "$config/flake.lock"; then
     exit 1
 fi
 
+if [[ -r /etc/nexos-release && -r /nix/var/nix/profiles/system/etc/nexos-release ]]; then
+    running_flavor=$(sed -n 's/^FLAVOR=//p' /etc/nexos-release)
+    boot_flavor=$(sed -n 's/^FLAVOR=//p' /nix/var/nix/profiles/system/etc/nexos-release)
+    if [[ -n $running_flavor && -n $boot_flavor && $running_flavor != "$boot_flavor" ]]; then
+        printf 'Restart into the selected NexOS flavor before applying updates.\n'
+        exit 0
+    fi
+fi
+
 staged=$(mktemp -d /etc/.nexos-update.XXXXXXXX)
 next_lock=''
 trap 'rm -rf -- "$staged"; if [[ -n $next_lock ]]; then rm -f -- "$next_lock"; fi' EXIT

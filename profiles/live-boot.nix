@@ -1,7 +1,7 @@
-{ config, pkgs, ... }:
+{ config, lib, pkgs, ... }:
 
 let
-  edition = if config.services.desktopManager.plasma6.enable then "Plasma" else "Console";
+  name = config.nexos.flavorName;
   fonts = "${pkgs.dejavu_fonts}/share/fonts/truetype";
 in
 {
@@ -10,7 +10,7 @@ in
   isoImage = {
     prependToMenuLabel = "Start ";
     appendToMenuLabel = "";
-    configurationName = edition;
+    configurationName = lib.removePrefix "NexOS " name;
 
     grubTheme = pkgs.runCommand "nexos-grub-theme" {
       nativeBuildInputs = [ pkgs.grub2_efi pkgs.imagemagick ];
@@ -28,7 +28,7 @@ in
     '';
 
     syslinuxTheme = ''
-      MENU TITLE NexOS ${edition}
+      MENU TITLE ${name}
       MENU RESOLUTION 800 600
       MENU CLEAR
       MENU WIDTH 64

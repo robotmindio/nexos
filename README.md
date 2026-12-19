@@ -8,7 +8,7 @@ The reference direction is upstream Linux with a portable user-space runtime. Ni
 
 ## What is in this repository
 
-This repository contains the engineering specification, execution program and two NixOS live editions for VM development. The specification validator checks schemas, examples, dependencies, requirement coverage, evidence records and documentation references. The NexOS runtime is still pending.
+This repository contains the engineering specification, execution program and NixOS live editions for VM development. The specification validator checks schemas, examples, dependencies, requirement coverage, evidence records and documentation references. The NexOS runtime is still pending.
 
 | Area | Start here |
 | --- | --- |
@@ -33,34 +33,43 @@ This delivers a concrete product while preserving the wider vision. Generated vi
 
 ## Build and boot the live ISOs
 
-On an `x86_64` Linux host with Nix installed, run the build script for the edition you want. [nexos.nix](nexos.nix) defines the shared settings and includes Git and `appimage-run`. The Plasma edition adds KDE Plasma 6, its KWin Wayland compositor and Firefox through the [Plasma module](profiles/plasma.nix). Both editions use the Nixpkgs revision in [flake.lock](flake.lock).
+On an `x86_64` Linux host with Nix installed, run the build script for the flavor you want. All four use the Nixpkgs revision in [flake.lock](flake.lock).
 
-The Plasma edition defaults to the [Klassy](https://github.com/paulmcauley/klassy) Kite Light theme with a bottom panel and the bundled **Opal Fruits** preset for KWin window decorations. These defaults apply to the live desktop and disk installations. Users can change their own look in System Settings.
+| Flavor | Includes |
+| --- | --- |
+| NexOS Server | The headless base with Git and `appimage-run` |
+| NexOS Desktop | NexOS Server plus KDE Plasma 6, KWin Wayland and Firefox |
+| NexOS Server Nes Flavor | NexOS Server plus terminal Emacs and Tailscale |
+| NexOS Desktop Nes Flavor | NexOS Desktop plus terminal Emacs and Tailscale from Server Nes Flavor |
+
+The desktop flavors default to the [Klassy](https://github.com/paulmcauley/klassy) Kite Light theme with a bottom panel and the bundled **Opal Fruits** preset for KWin window decorations. These defaults apply to the live desktop and disk installations. Users can change their own look in System Settings.
 
 ```bash
-./build-iso.sh console    # result/iso/
-./build-iso.sh plasma     # result-plasma/iso/
+./build-iso.sh server       # result-server/iso/
+./build-iso.sh desktop      # result-desktop/iso/
+./build-iso.sh server-nes   # result-server-nes/iso/
+./build-iso.sh desktop-nes  # result-desktop-nes/iso/
 ```
 
-Running `./build-iso.sh` without arguments builds the console edition. Boot either image in a VM with QEMU and access to `/dev/kvm`.
+Running `./build-iso.sh` without arguments builds NexOS Server in `result/iso/`. Boot an image in a VM with QEMU and access to `/dev/kvm`.
 
 ```bash
-qemu-system-x86_64 -enable-kvm -smp 2 -m 2048 -nic none -cdrom result/iso/*.iso -nographic
-qemu-system-x86_64 -enable-kvm -smp 2 -m 4096 -nic none -vga virtio -cdrom result-plasma/iso/*.iso
+qemu-system-x86_64 -enable-kvm -smp 2 -m 2048 -nic none -cdrom result-server/iso/*.iso -nographic
+qemu-system-x86_64 -enable-kvm -smp 2 -m 4096 -nic none -vga virtio -cdrom result-desktop/iso/*.iso
 ```
 
 Run `git --version` in the console or in Konsole on the Plasma desktop. To leave QEMU in console mode, press `Ctrl+A` followed by `X`.
 
-Run an AppImage from either edition with `appimage-run ./Application.AppImage`.
+Run an AppImage from any edition with `appimage-run ./Application.AppImage`.
 
 In Plasma, right-click a local AppImage in Dolphin and choose **Run AppImage**. Choose **Add AppImage to Launcher** to create an application shortcut with a name you choose. The shortcut points to the original file, so keep it in the location you selected.
 
 ## Install an edition to disk
 
-Boot the ISO for the edition you want and connect to the internet. Both guided installers use the NexOS `stable` channel and enable automatic updates after installation.
+Boot the ISO for the edition you want and connect to the internet. Both guided installers check that the selected flavor is available on NexOS `stable` and enable automatic updates after installation. Use the manual installation recipe to try a locally built flavor before it reaches stable.
 
-- **Plasma** — Choose **Install NexOS** on the live desktop. The graphical wizard guides you through language, keyboard, time zone, account, and disk setup. Select **Erase disk** for an installation that uses the entire selected disk. Review the summary before confirming.
-- **Console** — Run `sudo install-nexos` from the live console. The assistant asks for a disk, a username, a computer name, and a password. It shows the exact disk path to confirm before erasing. It supports internal disks of at least 16 GiB and chooses the bootloader for BIOS or UEFI automatically. Use `nmtui` first if you need to connect to Wi‑Fi.
+- **Desktop and Desktop Nes Flavor** — Choose **Install NexOS** on the live desktop. The graphical wizard guides you through language, keyboard, time zone, account, and disk setup. Select **Erase disk** for an installation that uses the entire selected disk. Review the summary before confirming.
+- **Server and Server Nes Flavor** — Run `sudo install-nexos` from the live console. The assistant asks for a disk, a username, a computer name, and a password. It shows the exact disk path to confirm before erasing. It supports internal disks of at least 16 GiB and chooses the bootloader for BIOS or UEFI automatically. Use `nmtui` first if you need to connect to Wi‑Fi.
 
 When installation is complete, reboot and remove the installation media.
 
@@ -73,7 +82,7 @@ On an x86_64 Linux host with Nix, QEMU/KVM, Python 3 and OpenSSL, run the launch
 ./scripts/run-vm.sh start
 ```
 
-The installer boots the Plasma ISO and installs NexOS on a temporary 32 GiB disk. It fetches the versioned configuration and any missing packages using outbound NAT. It publishes the disk at `~/vms/nexos-plasma.qcow2` after installation and shutdown succeed. An existing image with data is rejected. The installed VM uses BIOS, Full HD and outbound NAT. Log in as `nexos` with the password in the private host file `~/vms/nexos-plasma.password`.
+The installer boots the NexOS Desktop ISO and installs it on a temporary 32 GiB disk. It fetches the versioned configuration and any missing packages using outbound NAT. It publishes the disk at `~/vms/nexos-plasma.qcow2` after installation and shutdown succeed. An existing image with data is rejected. The installed VM uses BIOS, Full HD and outbound NAT. Log in as `nexos` with the password in the private host file `~/vms/nexos-plasma.password`.
 
 ### Manual installation
 
@@ -90,23 +99,45 @@ Add `./edition.nix` to the `imports` list in `/mnt/etc/nixos/configuration.nix` 
 sudo nixos-install -I nixpkgs=/nix/var/nix/profiles/per-user/root/channels/nixos
 ```
 
-`edition.nix` imports the shared package list in both editions and also imports the Plasma module when installing from the Plasma ISO.
+`edition.nix` imports the modules for the edition you booted.
 
-The [ISO build and boot tests](evidence/iso-smoke.md) record the results and SHA-256 digests for both editions.
+The [ISO build and boot tests](evidence/iso-smoke.md) record the tested editions and their SHA-256 digests.
 
 ## Update an installed edition
 
+### Switch flavors
+
+On an installed desktop with NexOS updates enabled, open **System Settings → NexOS** or search for **Flavor**. Select **NexOS Desktop Nes Flavor**, click **Apply**, authenticate as an administrator, and restart when prompted. If your two computers already take automatic NexOS updates, the first release containing the picker delivers it to both. On a server, run `sudo nexos-flavor` for the same choices.
+
+A flavor switch builds the next boot generation using the computer’s existing NixOS configuration. Bundled apps and services follow the flavor. Machine-specific packages, per-user installs, files and preferences remain in place. AppImage shortcuts remain available on the Plasma flavors while their original files are present.
+
+If the new generation fails to boot, choose the previous generation from the boot menu. Run `sudo nexos-flavor` and choose the previous flavor to make it the persistent selection again.
+
+### Set the Desktop Nes Flavor wallpaper
+
+NexOS Desktop Nes Flavor uses the same wallpaper as NexOS Desktop. To give it a shared default later, add `nexos.wallpaper = ./my-wallpaper.png;` in [the Desktop Nes profile](profiles/desktop-nes.nix), put the PNG next to the profile, and include both in a release. Plasma uses the image as the Klassy Kite Light default and keeps custom wallpaper selections.
+
+Add shared Nes packages and settings in [the Server Nes profile](profiles/server-nes.nix). Both Nes flavors use this profile.
+
+### Connect a Nes machine to Tailscale
+
+Both Nes flavors include the Tailscale command and start its service at boot. Run `sudo tailscale up` and open the link it prints to sign in and join your Tailscale network. Check the connection with `tailscale status`. [Tailscale Linux guide](https://tailscale.com/docs/install/linux)
+
 ### Automatic updates
 
-Systems installed by either guided installer or the unattended VM launcher enroll in the `stable` channel. Inside NexOS, `/etc/nixos/flake.lock` pins the exact NexOS commit and its Nixpkgs revision. The `update-nexos.timer` schedules a check five minutes after boot as well as hourly checks, with a randomized delay of up to ten minutes. The updater saves the new lock after the generation activates successfully.
+Systems installed by either guided installer or the unattended VM launcher track the NexOS `stable` channel. The updater checks for a published release and applies it using the machine’s selected flavor. The timer schedules a check five minutes after boot plus hourly checks, with a randomized delay of up to ten minutes. The updater records the release in `/etc/nixos/flake.lock` after the new generation activates successfully.
 
-Run these commands inside NexOS to apply an update immediately, see the next scheduled check, or inspect previous runs.
+Run these commands in Konsole or a terminal on the NexOS machine.
 
-```bash
-sudo update-nexos
-systemctl list-timers update-nexos.timer
-journalctl -u update-nexos.service
-```
+| To see or do this | Command |
+| --- | --- |
+| Last and next scheduled check | `systemctl list-timers update-nexos.timer` |
+| Current service status | `systemctl status update-nexos.service` |
+| Recent update results | `sudo journalctl -u update-nexos.service -n 30 --no-pager` |
+| Check and apply an update now | `sudo systemctl start update-nexos.service` |
+| Watch update output live | `sudo journalctl -fu update-nexos.service` |
+
+Run `sudo update-nexos` for an immediate check with output in your terminal. In the output, **NexOS is current** means the machine already has the published release. **NexOS activated** followed by a commit means the update succeeded. If a flavor change is waiting for a restart, boot into the selected flavor first.
 
 ### Publish a stable release
 
