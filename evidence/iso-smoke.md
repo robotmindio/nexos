@@ -1,5 +1,13 @@
 # Live ISO smoke test
 
+## Installed desktop rollout
+
+The Desktop ISO built from `a9ee82ccfe5267a0f20c6d5edec3fb0908e37acb` has SHA-256 `3d3a5fd52b55b0bfcbc2a496836d8206a94fba24a0215dbc3584efcd935aba22`. The published flake at `a3b5263a6314e3715679f9daf1ed6281466220d1` resolves to the same ISO output. The unattended installer installed that revision on a blank QEMU disk. The disk booted with the update timer enabled, Plasma animations set to `0`, pointer speed set to `0.4` and the Firefox sponsorship policy present.
+
+A separate installed Desktop VM ran the real `update-nexos` command from `da0b07d444fb562b09e5ea349d4852b721f2b6e8`. The updater fetched and activated `a9ee82ccfe5267a0f20c6d5edec3fb0908e37acb`. It preserved an existing user preference file and rebooted with animations disabled. The test imported the prebuilt KWin package from a read-only virtual block device before checking for updates. An earlier import attempt through QEMU firmware configuration was stopped because that transport was too slow.
+
+The Desktop Nes preferences candidate booted from an ISO with SHA-256 `8532ff2bdcdb49597278fb756632fb3554cf99e00f7bb59809f8ecc76`. The live console mapped Caps Lock to Control, locale1 reported US Dvorak with `ctrl:nocaps`, and the bundled Calamares keyboard module used locale1 for its initial selection.
+
 ## Desktop update controls
 
 A Desktop guest opened **System Settings → NexOS** and displayed its installed release, the last check timestamp and the result of a real check against `stable`. **Check now** opened the dedicated administrator authentication prompt. Cancelling kept the previous check timestamp. Authenticating started `update-nexos.service` and advanced the displayed timestamp when the service completed. The panel retained the restart prompt when the next boot generation selected Desktop Nes. An invalid flake caused a failed check and left the lock file byte-identical. The kernel restart notice was checked against the booted/current kernel paths without changing kernels in the guest.
