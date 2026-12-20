@@ -23,6 +23,7 @@
         specialArgs = {
           nexosRecoveryMediaRevision = self.rev or "";
           nexosRecoveryMediaSource = self.outPath;
+          nexosRecoveryMediaNixpkgsSource = nixpkgs.outPath;
         };
         modules = liveModules edition graphical;
       };
