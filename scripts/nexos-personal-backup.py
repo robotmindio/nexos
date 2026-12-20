@@ -3,7 +3,7 @@
 
 import argparse
 import base64
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime
 import fcntl
 import getpass
@@ -582,12 +582,15 @@ class Repository:
     def command_line(self, *args):
         return [*self.command, *args]
 
+    def error_text(self, message):
+        return message
+
     def run(self, *args, cwd=None):
         result = subprocess.run(self.command_line(*args), cwd=cwd, env=self.env,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         if result.returncode:
             message = result.stderr.strip() or result.stdout.strip() or f"exit status {result.returncode}"
-            raise BackupError(f"Restic {args[0]} failed: {message}")
+            raise BackupError(f"Restic {args[0]} failed: {self.error_text(message)}")
         return result.stdout
 
     def identity(self):
@@ -618,7 +621,7 @@ class Repository:
                 if process.wait():
                     errors.seek(0)
                     message = errors.read(8192).decode(errors="replace").strip()
-                    raise BackupError(f"Restic could not read the backup: {message}")
+                    raise BackupError(f"Restic could not read the backup: {self.error_text(message)}")
             finally:
                 process.stdout.close()
                 if process.poll() is None:
@@ -627,11 +630,16 @@ class Repository:
 
     def backup_settings(self, stage, digest):
         output = self.run("backup", "--json", "--tag", SETTINGS_TAG, "--tag", f"digest:{digest}", "payload", cwd=stage)
-        for line in reversed(output.splitlines()):
-            value = json.loads(line)
-            if value.get("message_type") == "summary" and DIGEST.fullmatch(value.get("snapshot_id", "")):
-                return value["snapshot_id"]
-        raise BackupError("Restic completed without a snapshot ID.")
+        return backup_id(output)
+
+
+def backup_id(output):
+    for line in reversed(output.splitlines()):
+        value = json.loads(line)
+        identifier = value.get("snapshot_id")
+        if value.get("message_type") == "summary" and isinstance(identifier, str) and DIGEST.fullmatch(identifier):
+            return identifier
+    raise BackupError("Restic completed without a snapshot ID.")
 
 
 def select(entries, value=None):
@@ -669,34 +677,43 @@ def archive_manifest(repo, snapshot):
     return manifest
 
 
-def materialize(repo, snapshot, stage):
-    manifest = archive_manifest(repo, snapshot)
+def verify_assets(repo, snapshot, manifest, output_dir=None):
+    assets = validate_manifest(manifest)
+    headers = {}
+    for checksum, expected_size in assets.items():
+        digest = hashlib.sha256()
+        size = 0
+        writer = (output_dir / checksum).open("wb") if output_dir is not None else nullcontext()
+        with repo.dump(snapshot, f"/payload/blobs/{checksum}") as stream, writer as file:
+            while block := stream.read(MIB):
+                if size == 0:
+                    headers[checksum] = block[:16]
+                size += len(block)
+                if size > expected_size:
+                    raise BackupError("Personal backup asset exceeds its recorded size.")
+                digest.update(block)
+                if file is not None:
+                    file.write(block)
+        if size != expected_size or digest.hexdigest() != checksum:
+            raise BackupError("Personal backup asset does not match its recorded digest.")
+    for group, asset in manifest["wallpapers"].items():
+        if image_type(headers[asset["sha256"]]) != asset["format"]:
+            raise BackupError(f"Invalid stored wallpaper: {group}.")
+    for asset in manifest["apps"]:
+        if not appimage_matches(headers[asset["sha256"]]):
+            raise BackupError(f"Invalid stored AppImage: {asset['name']}.")
+    return sum(assets.values())
+
+
+def materialize(repo, snapshot, stage, manifest=None):
+    if manifest is None:
+        manifest = archive_manifest(repo, snapshot)
     assets = validate_manifest(manifest)
     require_space(stage, sum(assets.values()))
     path = stage / "payload"
     (path / "blobs").mkdir(parents=True)
     (path / "manifest.json").write_bytes(json_bytes(manifest))
-    for checksum, expected_size in assets.items():
-        digest = hashlib.sha256()
-        size = 0
-        with repo.dump(snapshot, f"/payload/blobs/{checksum}") as stream, (path / "blobs" / checksum).open("wb") as file:
-            while block := stream.read(MIB):
-                size += len(block)
-                if size > expected_size:
-                    raise BackupError("Personal backup asset exceeds its recorded size.")
-                digest.update(block)
-                file.write(block)
-        if size != expected_size or digest.hexdigest() != checksum:
-            raise BackupError("Personal backup asset does not match its recorded digest.")
-    for group, asset in manifest["wallpapers"].items():
-        with (path / "blobs" / asset["sha256"]).open("rb") as file:
-            if image_type(file.read(16)) != asset["format"]:
-                raise BackupError(f"Invalid stored wallpaper: {group}.")
-    for asset in manifest["apps"]:
-        with (path / "blobs" / asset["sha256"]).open("rb") as file:
-            if not appimage_matches(file.read(11)):
-                raise BackupError(f"Invalid stored AppImage: {asset['name']}.")
-    return manifest, sum(assets.values())
+    return manifest, verify_assets(repo, snapshot, manifest, path / "blobs")
 
 
 def write_managed_asset(stage, descriptor, target, mode=0o600):
@@ -1052,14 +1069,14 @@ def backup_data(history):
     repo = Repository(repository, password=config["password"])
     if repo.identity() != config["identity"]:
         raise BackupError("The scheduled backup repository is unavailable or has changed.")
-    stdout = repo.run("backup", "--json", "--tag", DATA_TAG, "--stdin-filename", "nexos-data.tar",
-                      "--stdin-from-command", "--", sys.executable, str(Path(__file__).absolute()), "_archive-data",
-                      *selection)
-    for line in reversed(stdout.splitlines()):
-        summary = json.loads(line)
-        if summary.get("message_type") == "summary" and DIGEST.fullmatch(summary.get("snapshot_id", "")):
-            return {"enabled": True, "id": summary["snapshot_id"]}
-    raise BackupError("Restic completed without a selected-data backup ID.")
+    return {"enabled": True, "id": backup_selected_data(repo, selection)}
+
+
+def backup_selected_data(repo, selection, *options):
+    output = repo.run("backup", "--json", "--tag", DATA_TAG, "--stdin-filename", "nexos-data.tar",
+                      *options, "--stdin-from-command", "--", sys.executable, str(Path(__file__).absolute()),
+                      "_archive-data", *selection)
+    return backup_id(output)
 
 
 def list_external(history, args, tag, summary):
@@ -1074,36 +1091,55 @@ def restore_data(history, args):
     if (not args.yes or os.path.lexists(target) or ".." in target.parts or target.is_relative_to(history.root)
             or target.is_relative_to(repo.path)):
         raise BackupError("Use --yes and a new destination directory outside the backup repository.")
-    with directory(target.parent) as parent:
-        with tempfile.TemporaryDirectory(prefix=".nexos-data-restore-", dir=target.parent) as temporary:
-            stage = Path(temporary) / "data"
-            stage.mkdir(mode=0o700)
-            with repo.dump(snapshot, "/nexos-data.tar") as stream:
-                seen = set()
-                with tarfile.open(fileobj=stream, mode="r|") as archive:
-                    for item in archive:
-                        relative = safe_relative(item.name)
-                        if relative in seen or not (item.isfile() or item.isdir()):
-                            raise BackupError(f"Unsupported path in selected-data backup: {relative}.")
-                        seen.add(relative)
-                        location = stage / relative
-                        if item.isdir():
-                            with directory(location, create=True):
-                                pass
-                            continue
-                        with archive.extractfile(item) as source:
-                            replace_file(location, lambda output: shutil.copyfileobj(source, output, MIB))
-                while stream.read(MIB):
-                    pass
-            with directory(stage.parent) as stage_parent:
-                os.mkdir(target.name, 0o700, dir_fd=parent)
-                try:
-                    os.rename(stage.name, target.name, src_dir_fd=stage_parent, dst_dir_fd=parent)
-                except OSError:
-                    os.rmdir(target.name, dir_fd=parent)
-                    raise
-                os.fsync(parent)
+    with directory(target.parent), tempfile.TemporaryDirectory(
+        prefix=".nexos-data-restore-", dir=target.parent
+    ) as temporary:
+        stage = Path(temporary) / "data"
+        stage.mkdir(mode=0o700)
+        extract_selected_data(repo, snapshot, stage)
+        publish_data(stage, target)
     return {"id": snapshot, "path": str(target)}
+
+
+def extract_selected_data(repo, snapshot, stage=None, roots=None):
+    selected = [safe_relative(path) for path in roots] if roots is not None else None
+    seen = set()
+    with repo.dump(snapshot, "/nexos-data.tar") as stream:
+        with tarfile.open(fileobj=stream, mode="r|") as archive:
+            for item in archive:
+                relative = safe_relative(item.name)
+                if (relative in seen or not (item.isfile() or item.isdir())
+                        or len(seen) >= 1_000_000):
+                    raise BackupError(f"Unsupported path in selected-data backup: {relative}.")
+                if selected is not None and not any(relative.is_relative_to(root) for root in selected):
+                    raise BackupError(f"Unexpected path in selected-data backup: {relative}.")
+                seen.add(relative)
+                if item.isdir():
+                    if stage is not None:
+                        with directory(stage / relative, create=True):
+                            pass
+                    continue
+                with archive.extractfile(item) as source:
+                    if stage is None:
+                        while source.read(MIB):
+                            pass
+                    else:
+                        replace_file(stage / relative, lambda output: shutil.copyfileobj(source, output, MIB))
+        while stream.read(MIB):
+            pass
+    if selected is not None and not all(path in seen for path in selected):
+        raise BackupError("The selected-data backup is missing an expected path.")
+
+
+def publish_data(stage, target):
+    with directory(target.parent) as parent, directory(stage.parent) as stage_parent:
+        os.mkdir(target.name, 0o700, dir_fd=parent)
+        try:
+            os.rename(stage.name, target.name, src_dir_fd=stage_parent, dst_dir_fd=parent)
+        except OSError:
+            os.rmdir(target.name, dir_fd=parent)
+            raise
+        os.fsync(parent)
 
 
 def parse_cli(argv):
