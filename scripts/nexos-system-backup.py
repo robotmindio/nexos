@@ -580,10 +580,16 @@ class History:
         current = effective_system(self.paths.current)
         if not current or not profile:
             raise BackupError("No running and selected NexOS system generations were found.")
+        if not self.restorable(target):
+            raise BackupError("The saved boot generation is no longer retained.")
         self.anchor("restore-fallback", profile)
         pending = self.state["pending"]
-        failed = self.read_entry(pending["target"])["revision"] if pending else before["revision"]
-        if failed and failed != target["revision"] and not self.state["heldRelease"]:
+        if pending and pending["kind"] == "update":
+            failed = self.read_entry(pending["target"])["revision"]
+        else:
+            running = next((entry for entry in self.entries() if entry["paired"] and entry["generation"] == current), {})
+            failed = running.get("revision")
+        if failed and failed != target["revision"]:
             self.state["heldRelease"] = failed
         self.state["pending"] = {
             "kind": "restore", "phase": "arming", "before": before["id"], "target": target["id"],

@@ -230,6 +230,16 @@ class SystemBackupTest(unittest.TestCase):
         self.assertTrue(self.history.read_entry(entry["id"])["bootOrder"])
         self.assertIsNone(self.history.state["pending"])
 
+    def test_restore_holds_paired_running_release_instead_of_unapplied_pin(self):
+        original = self.history.save()
+        self.finish_update("b", self.b)
+        self.write_config(self.paths.config, "c")
+        self.assertFalse(self.history.save()["paired"])
+        self.history.state["heldRelease"] = "d" * 40
+        self.history.restore(original["id"])
+        self.assertEqual(self.history.state["heldRelease"], "b" * 40)
+        self.assertEqual(backup.source_revision(backup.read_config(self.paths.config)), "a" * 40)
+
     def test_retains_current_and_two_booted_generations_and_pre_feature_anchor(self):
         self.patch(backup, "backup_aware", lambda generation: generation != self.a)
         old = self.history.save()
