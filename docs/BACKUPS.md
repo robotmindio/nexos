@@ -10,13 +10,29 @@ Select a system restore point in Backups, review its files and confirm as an adm
 
 If the system cannot start, use a previous generation in the bootloader. Older generations from before the backup feature can still offer a bootloader fallback. Use a backup-aware generation for managed restore and update holds.
 
-## Set up another computer
+## Protect this computer
 
-Export a personal backup from Backups to an encrypted repository on a USB drive or mounted NAS. Keep the repository password where you can recover it.
+In **System Settings → NexOS → Backups**, open backup protection. Choose a folder on a USB drive or mounted NAS, or an HTTPS S3-compatible repository. Choose a backup password and add any personal files or folders you want to protect. NexOS uses your home directory as the starting point for those paths. Select **Back up now** to create the first recovery point. Backups shows the last usable point and any problem with the latest attempt.
 
-Install the desired flavor from the NexOS USB and sign in to the new account. Open **System Settings → NexOS → Backups → Import backup**, select the backup folder and enter its password. NexOS opens the imported version for review. Choose **Restore backup** to apply it. The fresh installation supplies the new computer's bootloader, disk identifiers and account. Enroll the new device in services such as Tailscale from that computer.
+Every point includes the NexOS flavor and release, portable system settings such as time zone, locale and console keymap, and supported personal settings and apps. Personal settings include Plasma and GTK preferences, wallpaper assets and registered AppImages. Restoring recreates supported packages from their pinned Nixpkgs revisions and keeps the recipient's existing package choices. The preview identifies package sources that need manual installation.
 
-The personal backup captures supported Plasma and GTK settings, wallpaper assets, registered AppImages and the user's Nix package profile. Restoring with **Install missing apps** recreates supported packages from their pinned Nixpkgs revisions and keeps the recipient's existing package choices. The preview identifies package sources that need manual installation. Administrator configuration stays in the original computer's system history.
+For S3, prepare the bucket and give the backup credentials access to its chosen prefix. Use an address like `s3:https://storage.example.com/bucket/nexos`. Keep the repository address, backup password and any credentials you will need to read it somewhere you can access when this computer is unavailable.
+
+### Version the portable setup in GitHub
+
+Provide an initialized private repository and a fine-grained token restricted to that repository with **Contents: Read and write**. NexOS commits a setup summary under `nexos/<device-id>/setup.json`. It records the flavor, release, portable system settings and a reference to the completed encrypted point. The GitHub history shows the changes by recovery point. [GitHub repository contents permissions](https://docs.github.com/en/rest/repos/contents?apiVersion=2022-11-28).
+
+The encrypted repository contains the full recovery point, including personal settings, app assets and selected file contents. You can recover directly from it with the repository password. If GitHub is unavailable, its status is shown separately and the encrypted point remains usable.
+
+## Recover on a replacement computer
+
+1. Boot the NexOS installer USB and choose **Restore NexOS**. From a live terminal, run `sudo restore-nexos`.
+2. Open the encrypted repository. For a USB drive or NAS, mount it before entering its path. For S3, enter the repository address and credentials. Choose the computer and date and review the flavor, release, settings, apps and files.
+3. Choose the destination disk, account and computer name. Confirm the erase only after reviewing the backup. NexOS installs the selected flavor with hardware settings for this computer, then restores personal data as the new account.
+
+Use a fresh account password and enroll the new device in services such as Tailscale. A restore report identifies the selected-file recovery directory and any apps requiring attention. Arbitrary `/etc/nixos` customizations stay in the original computer's system history. Use the system configuration export for manual migration of those changes.
+
+To recover personal settings or files on an existing installation, choose **Browse backups** and review a point. Use **Recover files** to open a separate recovery directory while keeping the current setup. For a one-time encrypted personal migration, use **Export backup** and **Import backup**.
 
 ## Use backups from a terminal
 
@@ -33,15 +49,28 @@ nexos-personal-backup restore --yes PERSONAL_ID
 nexos-personal-backup export --repository /media/backup/nexos --id PERSONAL_ID
 nexos-personal-backup list-external --repository /media/backup/nexos
 nexos-personal-backup import --repository /media/backup/nexos --snapshot EXTERNAL_ID
+
+nexos-recovery configure
+nexos-recovery backup
+nexos-recovery status
+nexos-recovery list --configured
+nexos-recovery show --configured POINT_ID
+nexos-recovery verify --configured POINT_ID
+nexos-recovery restore --configured --yes POINT_ID
+nexos-recovery restore --configured --yes --only-files POINT_ID
 ```
+
+`configure` collects the backup password at the terminal. To inspect a repository on another computer, leave off `--configured` and supply the connection when prompted. On Server, use `systemctl --user list-timers nexos-recovery.timer` to see the schedule and `journalctl --user -u nexos-recovery.service` to check the last automatic run. For a server that backs up when the operator is signed out, enable that backup account's systemd user manager at boot with `sudo loginctl enable-linger ACCOUNT`.
 
 Restore a system point from a backup-aware generation and restart. Import adds a personal restore point to the account's history so you can review it before applying.
 
 For a configuration-only entry, an administrator can use `sudo nexos-system-backup export SYSTEM_ID` to stream a verified tar archive for manual recovery. Its contents have the same sensitivity as `/etc/nixos`. Automatic system restore covers root-owned ordinary configuration files within the capture budget. A symlink, ACL, shared-writable file or oversized tree needs separate administrator backup.
 
-## Back up documents or server data
+## Include documents or server data
 
-From the account that can read the files, configure a mounted external repository with home-relative paths. The password prompt uses the terminal. The account's user timer backs up the selection daily while its systemd manager is running. The command can also be run manually.
+Use the account that can read the selected files. For a database or other stateful service, use the application's documented backup command to produce a consistent dump in a selected directory. A restore puts the dump in the recovery directory for re-import with a compatible version of the application's recovery tools. Review live service data and captured exports separately when planning a rollback.
+
+Existing standalone selected-file backups use their own history and commands.
 
 ```bash
 nexos-personal-backup configure-external --repository /media/backup/nexos --include Documents
@@ -50,10 +79,10 @@ nexos-personal-backup list-data --repository /media/backup/nexos
 nexos-personal-backup restore-data --yes --repository /media/backup/nexos --snapshot DATA_ID --target ~/Recovered
 ```
 
-Data restore creates a new directory for review. For a database or other stateful service, prepare a consistent dump in a selected directory and use the application's recovery tools to re-import it.
+Data restore creates a new directory for review.
 
 ## Disk use
 
 The live system and local history work on ext4. System history accepts a configuration tree up to 8 MiB and keeps up to 12 points within 64 MiB, with the current and two earlier verified boot generations protected when available. Nix store space for those generations is additional. The personal repository keeps up to 20 points and has an 8 GiB storage budget, with temporary staging space budgeted separately. An unchanged personal scan reuses its previous result without writing a copy of your apps. Backups shows the stored history size.
 
-Send large file backups to another disk or mounted NAS. The data backup reads selected files during its scheduled run. Restic reuses content already stored in the repository.
+Send large file backups to a separate device or object store. The scheduled operation reads selected files, and Restic reuses content already stored in the repository. Published recovery points retain their referenced settings and data snapshots. An incomplete attempt leaves previous points available. Keep those referenced snapshots when maintaining the repository with Restic.

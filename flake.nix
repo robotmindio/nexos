@@ -67,7 +67,10 @@
             ./profiles/desktop-nes.nix
           ];
         };
-        updates = ./profiles/updates.nix;
+        updates = {
+          imports = [ ./profiles/updates.nix ];
+          _module.args.nexosReleaseRevision = self.rev or null;
+        };
 
         # Keep module imports in existing installations valid.
         base = self.nixosModules.server;
@@ -90,6 +93,7 @@
       };
 
       packages.${system} = rec {
+        nexos-recovery = nixpkgs.legacyPackages.${system}.callPackage ./profiles/recovery-package.nix { };
         iso-installer = unifiedInstaller.config.system.build.isoImage;
         iso-server = server.config.system.build.isoImage;
         iso-desktop = desktop.config.system.build.isoImage;

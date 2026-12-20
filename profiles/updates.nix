@@ -1,4 +1,4 @@
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, nexosReleaseRevision ? null, ... }:
 
 let
   graphical = config.services.desktopManager.plasma6.enable;
@@ -9,12 +9,8 @@ let
       exec python3 ${../scripts/nexos-system-backup.py} "$@"
     '';
   };
-  nexosPersonalBackup = pkgs.writeShellApplication {
-    name = "nexos-personal-backup";
-    runtimeInputs = [ pkgs.python3 pkgs.restic config.nix.package ];
-    text = ''
-      exec python3 ${../scripts/nexos-personal-backup.py} "$@"
-    '';
+  nexosRecovery = pkgs.callPackage ./recovery-package.nix {
+    nix = config.nix.package;
   };
   updateNexos = pkgs.writeShellApplication {
     name = "update-nexos";
@@ -35,7 +31,7 @@ let
     exec ${lib.getExe' config.systemd.package "systemctl"} start update-nexos.service
   '';
   settings = pkgs.kdePackages.callPackage ./flavor-settings {
-    inherit nexosFlavor startUpdate nexosSystemBackup nexosPersonalBackup;
+    inherit nexosFlavor startUpdate nexosSystemBackup nexosRecovery;
   };
   policy = pkgs.writeTextDir "share/polkit-1/actions/io.robotmind.nexos.flavor.policy" ''
     <?xml version="1.0" encoding="UTF-8"?>
@@ -80,8 +76,18 @@ in
     updateNexos
     nexosFlavor
     nexosSystemBackup
-    nexosPersonalBackup
+    nexosRecovery
   ] ++ lib.optionals graphical [ settings policy startUpdate ];
+
+  environment.etc."nexos-recovery-system.json".text = builtins.toJSON {
+    revision = nexosReleaseRevision;
+    inherit (config.time) timeZone;
+    inherit (config.i18n) defaultLocale;
+    keyMap =
+      let keyMap = config.console.keyMap;
+      in if builtins.isString keyMap && builtins.match "[A-Za-z0-9_.+-]+" keyMap != null
+      then keyMap else null;
+  };
 
   systemd.services.nexos-system-backup = {
     description = "Record the NexOS system configuration";
@@ -106,7 +112,7 @@ in
     unitConfig.ConditionUser = "!root";
     serviceConfig = {
       Type = "oneshot";
-      ExecStart = "${lib.getExe nexosPersonalBackup} scan";
+      ExecStart = "${lib.getExe' nexosRecovery "nexos-personal-backup"} scan";
       Nice = 10;
       IOSchedulingClass = "idle";
     };
@@ -123,12 +129,32 @@ in
     unitConfig.ConditionUser = "!root";
     serviceConfig = {
       Type = "oneshot";
-      ExecStart = "${lib.getExe nexosPersonalBackup} backup-data";
+      ExecStart = "${lib.getExe' nexosRecovery "nexos-personal-backup"} backup-data";
       Nice = 10;
       IOSchedulingClass = "idle";
     };
   };
   systemd.user.timers.nexos-personal-data-backup = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "daily";
+      RandomizedDelaySec = "30min";
+      Persistent = true;
+    };
+  };
+
+  systemd.user.services.nexos-recovery = {
+    description = "Protect this NexOS account in its recovery repository";
+    unitConfig.ConditionUser = "!root";
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${lib.getExe nexosRecovery} backup";
+      Nice = 10;
+      IOSchedulingClass = "idle";
+    };
+  };
+
+  systemd.user.timers.nexos-recovery = {
     wantedBy = [ "timers.target" ];
     timerConfig = {
       OnCalendar = "daily";

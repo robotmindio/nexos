@@ -57,6 +57,10 @@ Select your flavor in the USB boot menu and connect to the internet once the liv
 
 When installation is complete, reboot and remove the installation media.
 
+### Recover this computer from an external backup
+
+On the live desktop, open **Restore NexOS**. On the console, run `sudo restore-nexos`. Connect the encrypted backup, choose the computer and date, and review the flavor and contents before selecting a destination disk. The restore wizard verifies the selected point before asking for permission to erase the disk. See [Backups and recovery](BACKUPS.md#recover-on-a-replacement-computer) for the coverage and credentials.
+
 ### Unattended QEMU installation
 
 On an x86_64 Linux host with Nix, QEMU/KVM, Python 3 and OpenSSL, run the launcher from the NexOS checkout.
