@@ -20,6 +20,10 @@ Three tests using the pinned Restic 0.18.1 exercised encrypted export and import
 
 The pinned KDE package was built and opened in native `kcmshell6` with controlled CLI fixtures. The verifier exercised the merged timeline, change preview, restore confirmation, cancelled restore, optional app installation, export and import. The password reached the CLI through stdin. The verifier loaded the release plugin with genuine QML cache files created by the pre-feature plugin and observed the new Backups page. The installed VM checks above exercised the real packaged backup commands and services.
 
+The interface refinement in `688c77519e54a5b9fc42ae751c5d33d0fd64e952` was built and tested in Breeze Dark at 675 px and 420 px with controlled CLI fixtures. The verifier checked the direct settings backup, an unchanged save, recovery after an administrator helper failed to start, the selected import folder, and automatic review of the exact imported version. The restore confirmation preserved cancellation and optional app installation. Import opened the review without restoring.
+
+An ext4 Desktop UEFI guest updated from public `03bf3b5` to `688c775` with the installed updater. Both previous backup IDs remained in the history. In the real KDE System Settings window the date-grouped history and one-click settings backup rendered, and the packaged personal tool reported that the settings were already backed up.
+
 ## Public stable updates
 
 Two disposable overlays booted previously installed `6af00b8` images and applied the public `03bf3b5` release. Desktop on UEFI ran the installed update command. Its lock, selected flavor, graphical login, system restore point and personal backup all verified, with the installed backup and update timers active. The installed KDE module opened Backups and displayed both real entries. The first system and personal histories used 9.13 KiB and 1.04 MiB of local storage respectively in that fixture.
