@@ -11,7 +11,7 @@ find_package(Qt6 REQUIRED COMPONENTS Core DBus Qml Quick)
 find_package(KF6 REQUIRED COMPONENTS CoreAddons KCMUtils)
 
 kcoreaddons_add_plugin(kcm_nexos INSTALL_NAMESPACE plasma/kcms/systemsettings
-    SOURCES flavor.cpp update.cpp update.h backups.cpp backups.h)
+    SOURCES flavor.cpp update.cpp update.h backups.cpp backups.h recovery.cpp recovery.h)
 kcmutils_generate_desktop_file(kcm_nexos)
 
 set(qml_pages
@@ -19,7 +19,12 @@ set(qml_pages
     ui/Backups.qml
     ui/BackupDetails.qml
     ui/BackupFeedback.qml
-    ui/PortableBackupDialog.qml)
+    ui/PortableBackupDialog.qml
+    ui/BackupProtection.qml
+    ui/RecoveryConnection.qml
+    ui/RecoverySetup.qml
+    ui/RecoveryHistory.qml
+    ui/RecoveryDetails.qml)
 foreach(page IN LISTS qml_pages)
     get_filename_component(page_name "${page}" NAME)
     set_source_files_properties("${page}" PROPERTIES QT_RESOURCE_ALIAS "${page_name}")
@@ -37,5 +42,6 @@ target_compile_definitions(kcm_nexos PRIVATE
     NEXOS_FLAVOR="${NEXOS_FLAVOR}"
     NEXOS_START_UPDATE="${NEXOS_START_UPDATE}"
     NEXOS_SYSTEM_BACKUP="${NEXOS_SYSTEM_BACKUP}"
-    NEXOS_PERSONAL_BACKUP="${NEXOS_PERSONAL_BACKUP}")
+    NEXOS_PERSONAL_BACKUP="${NEXOS_PERSONAL_BACKUP}"
+    NEXOS_RECOVERY="${NEXOS_RECOVERY}")
 target_link_libraries(kcm_nexos PRIVATE Qt6::DBus Qt6::Quick KF6::CoreAddons KF6::KCMUtilsQuick)

@@ -1,4 +1,5 @@
 #include "backups.h"
+#include "recovery.h"
 #include "update.h"
 
 #include <QFile>
@@ -40,12 +41,14 @@ class FlavorSettings : public KQuickConfigModule
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(QObject *updates READ updates CONSTANT)
     Q_PROPERTY(QObject *backups READ backups CONSTANT)
+    Q_PROPERTY(QObject *recovery READ recovery CONSTANT)
 
 public:
     FlavorSettings(QObject *parent, const KPluginMetaData &data)
         : KQuickConfigModule(parent, data)
         , updateSettings(this)
         , backupSettings(this)
+        , recoverySettings(this)
     {
         setButtons(Apply);
         const auto updateButtons = [this] {
@@ -84,6 +87,7 @@ public:
     QString status() const { return message; }
     QObject *updates() { return &updateSettings; }
     QObject *backups() { return &backupSettings; }
+    QObject *recovery() { return &recoverySettings; }
 
     void setSelection(const QString &value)
     {
@@ -108,7 +112,7 @@ public:
 
     void save() override
     {
-        if (selected.isEmpty() || busy() || updateSettings.busy() || backupSettings.busy()) {
+        if (selected.isEmpty() || busy() || updateSettings.busy() || backupSettings.busy() || recoverySettings.busy()) {
             return;
         }
         setNeedsSave(false);
@@ -131,6 +135,7 @@ private:
 
     UpdateSettings updateSettings;
     BackupSettings backupSettings;
+    RecoverySettings recoverySettings;
     QProcess process;
     QString selected;
     QString saved;

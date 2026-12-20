@@ -8,7 +8,7 @@ KCM.SimpleKCM {
     id: page
 
     title: qsTr("Backups")
-    readonly property bool working: kcm.busy || kcm.updates.busy || kcm.backups.busy
+    readonly property bool working: kcm.busy || kcm.updates.busy || kcm.backups.busy || kcm.recovery.busy
     readonly property bool hasHistory: kcm.backups.entries.length > 0
 
     function openBackup(id, system) {
@@ -83,6 +83,14 @@ KCM.SimpleKCM {
                         }
                     }
                 }
+            }
+
+            Controls.Button {
+                text: qsTr("Backup protection…")
+                icon.name: "security-high"
+                flat: true
+                enabled: !page.working
+                onClicked: kcm.push("BackupProtection.qml")
             }
 
             BackupFeedback {
