@@ -331,16 +331,14 @@ def launcher_records():
             yield path, source, name
 
 
-def profile_path():
-    state = xdg("XDG_STATE_HOME", ".local/state") / "nix/profiles/profile"
-    legacy = Path.home() / ".nix-profile"
-    return legacy if os.path.lexists(legacy) and not os.path.lexists(state) else state
+def profile_paths():
+    state = xdg("XDG_STATE_HOME", ".local/state") / "nix"
+    return Path.home() / ".nix-profile", state / "profile", state / "profiles/profile"
 
 
 def watched_paths():
     return [*(config_home() / filename for filename in SETTINGS),
-            config_home() / PLASMA_WALLPAPER, data_home() / "applications",
-            xdg("XDG_STATE_HOME", ".local/state") / "nix/profiles/profile", Path.home() / ".nix-profile"]
+            config_home() / PLASMA_WALLPAPER, data_home() / "applications", *profile_paths()]
 
 
 def pinned_source(value):
@@ -360,10 +358,10 @@ def pinned_source(value):
 
 
 def package_entries():
-    try:
-        path = profile_path().resolve(strict=True)
-    except FileNotFoundError:
+    profile = next((path for path in profile_paths() if path.exists()), None)
+    if profile is None:
         return []
+    path = profile.resolve(strict=True)
     if path.parent != Path("/nix/store"):
         raise BackupError("The user Nix profile does not refer to a Nix store path.")
     raw = read_small(path / "manifest.json")
@@ -769,13 +767,11 @@ def apply_packages(manifest):
     if not candidates:
         return []
     package_refs = [f"{item['source']}#{item['attribute']}" for item in candidates]
-    path = profile_path()
-    with directory(path.parent, create=True):
-        pass
+    # The default command also creates Nix's shell-visible profile link on a fresh home.
     completed = subprocess.run([
         "nix", "--extra-experimental-features", "nix-command flakes",
         "--option", "accept-flake-config", "false", "--option", "allow-import-from-derivation", "false",
-        "profile", "add", "--profile", str(path), "--no-write-lock-file", "--no-update-lock-file", *package_refs,
+        "profile", "add", "--no-write-lock-file", "--no-update-lock-file", *package_refs,
     ], stdin=subprocess.DEVNULL, stdout=sys.stderr)
     if completed.returncode:
         raise BackupError("Nix could not recreate the supported packages in the current user profile.")
