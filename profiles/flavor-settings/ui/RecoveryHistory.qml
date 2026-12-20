@@ -41,8 +41,9 @@ KCM.SimpleKCM {
                 }
 
                 Controls.Button {
-                    visible: page.recovery.configured && (page.connecting || !page.recovery.usesConfiguredRepository)
-                    text: qsTr("Use configured repository")
+                    visible: page.recovery.configured && (page.connecting || !page.recovery.usesConfiguredRepository || !page.recovery.historyLoaded)
+                    text: page.recovery.usesConfiguredRepository && !page.connecting
+                        ? qsTr("Retry configured repository") : qsTr("Use configured repository")
                     enabled: !page.recovery.busy
                     flat: true
                     onClicked: {
