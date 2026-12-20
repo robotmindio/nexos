@@ -40,7 +40,12 @@ esac
 exec 9>>/run/lock/update-nexos.lock
 flock 9
 config=/etc/nixos
+backup=${NEXOS_SYSTEM_BACKUP:-}
 boot_profile=/nix/var/nix/profiles/system
+
+if [[ -n $backup ]]; then
+    "$backup" _guard
+fi
 
 if [[ ! -f $config/flake.lock || ! -f $config/flake.nix || -L $config/flake.nix ]]; then
     fail 'This computer needs an installed NexOS flake in /etc/nixos.'
@@ -50,7 +55,7 @@ staged=$(mktemp -d /etc/.nexos-flavor.XXXXXXXX)
 next_flake=''
 trap 'rm -rf -- "$staged"; if [[ -n $next_flake ]]; then rm -f -- "$next_flake"; fi' EXIT
 cp -a -- "$config/." "$staged/"
-next_flake=$(mktemp "$config/.flake.nix.XXXXXXXX")
+next_flake=$(mktemp "$staged/.flake.nix.XXXXXXXX")
 
 # Both guided installers and the VM launcher put the flavor first in the modules list.
 old='nexos\.nixosModules\.(base|plasma|personal-server|personal-workstation|server|desktop|server-nes|desktop-nes)'
@@ -65,27 +70,44 @@ sed -E \
     -e "s~$standalone~\1$new\3~" \
     -e "s~$inline~\1$new\3~" \
     "$config/flake.nix" > "$next_flake"
-install -m 0644 "$next_flake" "$staged/flake.nix"
+chmod --reference="$config/flake.nix" "$next_flake"
+mv -T -- "$next_flake" "$staged/flake.nix"
+next_flake=''
 
 if [[ $(nix eval --raw --no-update-lock-file "path:$staged#nixosConfigurations.nexos.config.nexos.flavor") != "$flavor" ]]; then
     fail 'The selected flavor did not match the computer configuration.'
 fi
 
 current=$(sed -n 's/^FLAVOR=//p' "$boot_profile/etc/nexos-release")
-if [[ $current == "$flavor" ]] && cmp -s "$config/flake.nix" "$next_flake"; then
+if [[ $current == "$flavor" ]] && cmp -s "$config/flake.nix" "$staged/flake.nix"; then
     printf 'This flavor is already selected.\n'
     exit 0
 fi
 
 previous_system=$(readlink -f "$boot_profile")
-if nixos-rebuild boot --flake "path:$staged#nexos" --no-update-lock-file &&
-    chmod --reference="$config/flake.nix" "$next_flake" &&
-    mv -T -- "$next_flake" "$config/flake.nix"; then
+if [[ -n $backup ]]; then
+    "$backup" _begin flavor "$staged"
+else
+    next_flake=$(mktemp "$config/.flake.nix.XXXXXXXX")
+    cp --preserve=mode "$staged/flake.nix" "$next_flake"
+fi
+
+if nixos-rebuild boot --flake "path:$staged#nexos" --no-update-lock-file; then
+    if [[ -n $backup ]]; then
+        "$backup" _commit
+    else
+        mv -T -- "$next_flake" "$config/flake.nix"
+    fi
     printf 'Restart to start the selected NexOS flavor.\n'
 else
     if [[ -x $previous_system/bin/switch-to-configuration ]]; then
-        nix-env --profile "$boot_profile" --set "$previous_system"
-        "$previous_system/bin/switch-to-configuration" boot
+        if ! nix-env --profile "$boot_profile" --set "$previous_system" ||
+            ! "$previous_system/bin/switch-to-configuration" boot; then
+            printf 'Could not restore the previous boot generation.\n' >&2
+        fi
+    fi
+    if [[ -n $backup ]]; then
+        "$backup" _abort || printf 'The system change needs backup recovery.\n' >&2
     fi
     fail 'NexOS could not prepare the selected flavor.'
 fi

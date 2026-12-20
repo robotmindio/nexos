@@ -9,6 +9,7 @@ fi
 exec 9>>/run/lock/update-nexos.lock
 flock 9
 config=/etc/nixos
+backup=${NEXOS_SYSTEM_BACKUP:-}
 state_dir=/var/lib/nexos-updates
 result=check-failed
 staged=''
@@ -51,6 +52,17 @@ if ! is_stable_lock "$config/flake.lock"; then
     exit 1
 fi
 
+if [[ -n $backup ]]; then
+    backup_status=0
+    "$backup" _guard || backup_status=$?
+    case "$backup_status" in
+        0) ;;
+        75) result=restart-required; exit 0 ;;
+        76) result=recovery-required; exit 1 ;;
+        *) result='backup-failed'; exit "$backup_status" ;;
+    esac
+fi
+
 if [[ -r /etc/nexos-release && -r /nix/var/nix/profiles/system/etc/nexos-release ]]; then
     running_flavor=$(sed -n 's/^FLAVOR=//p' /etc/nexos-release)
     boot_flavor=$(sed -n 's/^FLAVOR=//p' /nix/var/nix/profiles/system/etc/nexos-release)
@@ -75,10 +87,32 @@ if cmp -s "$config/flake.lock" "$staged/flake.lock"; then
 fi
 
 result=apply-failed
-# Keep the active lock until the new generation has been activated successfully.
-next_lock=$(mktemp "$config/.flake.lock.XXXXXXXX")
-install -m 0644 "$staged/flake.lock" "$next_lock"
-nixos-rebuild switch --flake "path:$staged#nexos" --no-update-lock-file
-mv -T -- "$next_lock" "$config/flake.lock"
+if [[ -n $backup ]]; then
+    backup_status=0
+    "$backup" _begin update "$staged" || backup_status=$?
+    case "$backup_status" in
+        0) ;;
+        75) result=restart-required; exit 0 ;;
+        76) result=recovery-required; exit 1 ;;
+        77) result=held; exit 0 ;;
+        *) result='backup-failed'; exit "$backup_status" ;;
+    esac
+    if ! nixos-rebuild switch --flake "path:$staged#nexos" --no-update-lock-file; then
+        if ! "$backup" _abort; then
+            result=recovery-required
+        fi
+        exit 1
+    fi
+    if ! "$backup" _commit; then
+        result=recovery-required
+        exit 1
+    fi
+else
+    # Standalone use retains the installer-compatible lockfile transaction.
+    next_lock=$(mktemp "$config/.flake.lock.XXXXXXXX")
+    install -m 0644 "$staged/flake.lock" "$next_lock"
+    nixos-rebuild switch --flake "path:$staged#nexos" --no-update-lock-file
+    mv -T -- "$next_lock" "$config/flake.lock"
+fi
 result=updated
 jq -r '.nodes[.nodes[.root].inputs.nexos].locked.rev | "NexOS activated " + .' "$config/flake.lock"
