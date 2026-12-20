@@ -135,3 +135,18 @@ class GitHubRecoveryTests(unittest.TestCase):
         with self.assertRaisesRegex(OSError, "already exists"):
             self.mirror()
         self.assertEqual(self.server.writes, [])
+
+    def test_portable_preferences_and_nixpkgs_references_are_versioned(self):
+        source = "github:NixOS/nixpkgs/" + ("a1" * 20)
+        attribute = "legacyPackages.x86_64-linux.hello"
+        self.point.update(github.shareable_profile({
+            "settings": {"kdeglobals": [["[General]", "ColorScheme", "BreezeDark"],
+                                        ["[General]", "font", "personal value"],
+                                        ["[Icons]", "Theme", "/some/path"]]},
+            "packages": [{"source": source + "?narHash=fixture", "attribute": attribute},
+                         {"source": "path:/private", "attribute": attribute}],
+        }))
+        self.assertEqual(self.mirror(), COMMIT_SHA)
+        document = json.loads(base64.b64decode(self.server.content))
+        self.assertEqual(document["preferences"], {"colorScheme": "BreezeDark"})
+        self.assertEqual(document["nixPackages"], [{"source": source, "attribute": attribute}])

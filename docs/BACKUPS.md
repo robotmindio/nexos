@@ -20,7 +20,7 @@ For S3, prepare the bucket and give the backup credentials access to its chosen 
 
 ### Version the portable setup in GitHub
 
-Provide an initialized private repository and a fine-grained token restricted to that repository with **Contents: Read and write**. NexOS commits a setup summary under `nexos/<device-id>/setup.json`. It records the flavor, release, portable system settings and a reference to the completed encrypted point. The GitHub history shows the changes by recovery point. [GitHub repository contents permissions](https://docs.github.com/en/rest/repos/contents?apiVersion=2022-11-28).
+Provide an initialized private repository and a fine-grained token restricted to that repository with **Contents: Read and write**. NexOS commits a setup summary under `nexos/<device-id>/setup.json`. It records the flavor, release, portable system settings, supported theme preferences, pinned Nixpkgs app references and the completed encrypted point. The GitHub history shows these changes by recovery point. [GitHub repository contents permissions](https://docs.github.com/en/rest/repos/contents?apiVersion=2022-11-28).
 
 The encrypted repository contains the full recovery point, including personal settings, app assets and selected file contents. You can recover directly from it with the repository password. If GitHub is unavailable, its status is shown separately and the encrypted point remains usable.
 

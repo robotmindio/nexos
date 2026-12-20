@@ -589,6 +589,10 @@ class Enrollment:
                    if key not in ("settingsCount", "packageCount", "dataCount") or value > 0}
         if setup:
             profile["setup"] = setup
+        if config.get("githubRepository"):
+            from nexos_recovery_github import shareable_profile
+
+            profile.update(shareable_profile(manifest))
         return profile
 
     def backup(self):

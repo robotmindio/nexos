@@ -21,6 +21,16 @@ SETUP_FIELDS = {
     "defaultLocale": re.compile(r"[A-Za-z0-9_.@-]+"),
     "keyMap": re.compile(r"[A-Za-z0-9_.+-]+"),
 }
+PREFERENCE_NAMES = {
+    ("kdeglobals", "[General]", "ColorScheme"): "colorScheme",
+    ("kdeglobals", "[Icons]", "Theme"): "iconTheme",
+    ("kdeglobals", "[KDE]", "LookAndFeelPackage"): "plasmaTheme",
+    ("kcminputrc", "[Mouse]", "cursorTheme"): "cursorTheme",
+    ("gtk-3.0/settings.ini", "[Settings]", "gtk-theme-name"): "gtkTheme",
+}
+THEME_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+ -]{0,79}")
+NIX_SOURCE = re.compile(r"github:NixOS/nixpkgs/[a-f0-9]{40}")
+NIX_ATTRIBUTE = re.compile(r"(?:legacyPackages|packages)\.x86_64-linux\.[A-Za-z0-9_+.-]{1,120}")
 MAX_RESPONSE = 256 * 1024
 
 
@@ -44,6 +54,39 @@ def portable_setup(value):
         if isinstance(value.get(key), str) and len(value[key]) <= 128
         and pattern.fullmatch(value[key])
     }
+
+
+def portable_preferences(value):
+    if not isinstance(value, dict):
+        return {}
+    return {key: value[key] for key in PREFERENCE_NAMES.values()
+            if isinstance(value.get(key), str) and THEME_NAME.fullmatch(value[key])}
+
+
+def portable_packages(value):
+    if not isinstance(value, list):
+        return []
+    packages = []
+    for item in value[:128]:
+        if not isinstance(item, dict):
+            continue
+        source, attribute = item.get("source"), item.get("attribute")
+        if (isinstance(source, str) and NIX_SOURCE.fullmatch(source)
+                and isinstance(attribute, str) and NIX_ATTRIBUTE.fullmatch(attribute)):
+            packages.append({"source": source, "attribute": attribute})
+    return packages
+
+
+def shareable_profile(manifest):
+    preferences = {}
+    for filename, entries in manifest["settings"].items():
+        for group, key, value in entries:
+            name = PREFERENCE_NAMES.get((filename, group, key))
+            if name:
+                preferences[name] = value
+    packages = [{"attribute": item["attribute"], "source": item["source"].split("?", 1)[0]}
+                for item in manifest["packages"] if item.get("source")]
+    return {"preferences": portable_preferences(preferences), "nixPackages": portable_packages(packages)}
 
 
 def request(path, token, *, data=None, absent=False):
@@ -126,6 +169,10 @@ def mirror(repository, token, device_id, profile):
         "revision": revision,
         "setup": portable_setup(profile.get("setup")),
     }
+    if preferences := portable_preferences(profile.get("preferences")):
+        document["preferences"] = preferences
+    if packages := portable_packages(profile.get("nixPackages")):
+        document["nixPackages"] = packages
     for key in ("settingsCount", "packageCount", "dataCount"):
         count = profile.get(key)
         if type(count) is int and 0 <= count <= 1_000_000:
