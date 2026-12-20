@@ -8,6 +8,8 @@ The owner assigns a bounded scope: packages or milestone, target environment, pe
 
 Existing authorization persists across sessions. Do not request it again for routine edits, local experiments, inspection, tests, fixes or actions clearly included in the mandate. A missing optional integration must not halt unrelated work. Escalate only an actual authority, access, resource or conflicting-requirement decision, after preparing concrete options and identifying the affected acceptance criteria.
 
+Use [Nexos PM](https://docs.google.com/spreadsheets/d/1kWjnV4X_D0NRLGqgmhLixzkqY3AfjoeXiUKWXjNjzcM/edit?usp=drivesdk) as the project management document for issue status, priorities and owner decisions.
+
 ## Start and resume
 
 1. Read [README](README.md), the constitution, architecture and assigned package. Read applicable contracts, ADRs, experience specifications and invariants before changing their behavior. Avoid loading every historical log.
