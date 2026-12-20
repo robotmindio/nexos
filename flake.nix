@@ -20,6 +20,10 @@
       ]);
       live = edition: graphical: nixpkgs.lib.nixosSystem {
         inherit system;
+        specialArgs = {
+          nexosRecoveryMediaRevision = self.rev or "";
+          nexosRecoveryMediaSource = self.outPath;
+        };
         modules = liveModules edition graphical;
       };
       server = live "server" false;
