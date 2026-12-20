@@ -47,3 +47,5 @@ A separate Server test with no NIC confirmed that a failed offline prebuild left
 The unified ISO built from `ac218083160b53aa6744386d3499d40c391fc228` has SHA-256 `71e66572dc72e0b063997da44862487aa42998bc1ed761d8acbee1c4e68ccdef`. Its BIOS boot menu showed all four flavors. The disconnected Server guest selected the bundled release, built it before erase and booted from the restored disk with the installer removed. The new account contained the saved time zone, Plasma preference, selected document and AppImage. The installer left a usable retry command for the pinned Nix app that needed a connection.
 
 Reconnecting the offline installation and running its retry command reinstalled the same pinned hello package. The recovered file was still present. The guest shut down normally after verification.
+
+An already installed Server Nes guest then applied the public stable revision through its normal updater. The lock and update journal recorded the published revision. The packaged recovery command and daily user timer were installed, and the restored document and Nix app still worked.
