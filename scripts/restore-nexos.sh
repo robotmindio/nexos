@@ -209,11 +209,13 @@ lock_media_release() {
         .nodes[.root].inputs as $root |
         .nodes[$root.nexos].locked as $localSystem |
         .nodes[$root.nixpkgs].locked as $localPkgs |
-        ($media[0].nodes[$media[0].root].inputs.nixpkgs) as $vendor |
+        $media[0].nodes[$media[0].nodes[$media[0].root].inputs.nixpkgs] as $vendor |
         select([$localSystem.type, $localSystem.path, $localPkgs.type, $localPkgs.path] == ["path", $source, "path", $pkgs]) |
+        select($localPkgs.narHash == $vendor.locked.narHash) |
         .nodes[$root.nexos].original = {type: "github", owner: "robotmindio", repo: "nexos", ref: "stable"} |
         .nodes[$root.nexos].inputs.nixpkgs = $root.nixpkgs |
-        .nodes[$root.nixpkgs].original = $media[0].nodes[$vendor].original |
+        .nodes[$root.nixpkgs].original = $vendor.original |
+        .nodes[$root.nixpkgs].locked += ($vendor.locked | {rev, lastModified} | with_entries(select(.value != null))) |
         .nodes[.root].inputs.nixpkgs = ["nexos", "nixpkgs"]
     ' "$plan/flake.lock" > "$plan/stable.lock" ||
         recovery_fail 'The installer could not verify the identity of its bundled sources.'

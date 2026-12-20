@@ -2,6 +2,7 @@
   config,
   lib,
   pkgs,
+  nexosRecoveryMediaNixpkgsSource,
   nexosRecoveryMediaSource ? ../.,
   nexosRecoveryMediaRevision ? "",
   ...
@@ -46,7 +47,9 @@ let
       recoveryKeyMaps=${pkgs.kbd}/share/keymaps
       recoveryMediaSource=${nexosRecoveryMediaSource}
       recoveryMediaRevision=${lib.escapeShellArg nexosRecoveryMediaRevision}
-      recoveryMediaNixpkgs=${pkgs.path}
+      # Preserve the flake's registered source path. Interpolating pkgs.path
+      # copies that raw path into a differently named store source.
+      recoveryMediaNixpkgs=${nexosRecoveryMediaNixpkgsSource}
     '' + connection + builtins.readFile ../scripts/restore-nexos.sh + builtins.readFile ../scripts/install-console.sh;
   };
   installedFlake = pkgs.writeText "nexos-install-flake.nix" ''
