@@ -32,6 +32,8 @@ The encrypted repository contains the full recovery point, including personal se
 
 Use a fresh account password and enroll the new device in services such as Tailscale. A restore report identifies the selected-file recovery directory and any apps requiring attention. Arbitrary `/etc/nixos` customizations stay in the original computer's system history. Use the system configuration export for manual migration of those changes.
 
+With a local copy and no internet, the installer offers the release bundled on the USB. Review the saved and bundled versions before choosing it. The installer builds the proposed system before erasing the destination. It recovers settings, AppImages and files from the backup. If pinned Nix apps need downloads, it leaves a retry command for when the new computer is online.
+
 To recover personal settings or files on an existing installation, choose **Browse backups** and review a point. Use **Recover files** to open a separate recovery directory while keeping the current setup. For a one-time encrypted personal migration, use **Export backup** and **Import backup**.
 
 ## Use backups from a terminal
@@ -53,6 +55,7 @@ nexos-personal-backup import --repository /media/backup/nexos --snapshot EXTERNA
 nexos-recovery configure
 nexos-recovery backup
 nexos-recovery status
+nexos-recovery mirror
 nexos-recovery list --configured
 nexos-recovery show --configured POINT_ID
 nexos-recovery verify --configured POINT_ID
