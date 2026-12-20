@@ -1,5 +1,24 @@
 # Live ISO smoke test
 
+## Unified installer USB
+
+Verified the unified installer output of `6af00b82af7805e88fe0de41315c5e3505e61f04` with pinned Nixpkgs `0dc498bfe49baeb18b0f9891e800b53bb2603193`. The 4,382,429,184-byte ISO has SHA-256 `46f9f61392d1bde8d3ab6e6fe1585ca2284ad412058be6bb2fb0e0ce070c1676`. The final revision evaluated to the exact built output. `xorriso` reported hybrid MBR and GPT partition records, BIOS and UEFI boot entries, and one Nix store SquashFS. The BIOS and UEFI menus both offered all four flavors.
+
+Two independent verifiers booted the same ISO as read-only USB mass storage in x86_64 QEMU 8.2.2 with KVM. Each flavor installed through its guided installer onto a separate blank 20 GiB virtio disk and booted with the ISO detached. Each installed test account authenticated, and the guest reported the selected flavor and an active update timer. Both Server installers offered only the target disk. Cancelling at disk confirmation left that target unpartitioned before the confirmed installation.
+
+| Flavor | Firmware | Installer | Update trigger |
+| --- | --- | --- | --- |
+| Server | BIOS | Guided console | systemd timer with a shortened test delay |
+| Desktop | UEFI | Calamares | Packaged systemd service |
+| Server Nes Flavor | UEFI | Guided console | Packaged systemd service |
+| Desktop Nes Flavor | BIOS | Calamares | Packaged systemd service |
+
+The initial installs resolved NexOS `stable` to `80453fbe152575b14a2e22be43ab3980f2faad5b`. After `stable` advanced to `6af00b82af7805e88fe0de41315c5e3505e61f04`, all four guests activated the published release and wrote that revision to their lock files while retaining their selected flavors and enabled timers. The standard Server's timer recorded an actual trigger. The test removed the runtime delay override and verified the hourly schedule. Both Servers retained a local test file across the update.
+
+The Desktop Nes BIOS guest showed a black framebuffer with QEMU's virtio VGA device after installed GRUB. Changing the test VM to standard VGA exposed the expected Plasma login screen without guest edits. After the update, the installed account authenticated on each desktop and opened Konsole in a Plasma 6.6.6 Wayland session. Both desktops rebooted with the updated lock, the graphical target and the update timer active.
+
+The 27 Python tests, specification validator, Bash syntax check and `nix flake check --no-build` passed.
+
 ## Installed desktop rollout
 
 The Desktop ISO built from `a9ee82ccfe5267a0f20c6d5edec3fb0908e37acb` has SHA-256 `3d3a5fd52b55b0bfcbc2a496836d8206a94fba24a0215dbc3584efcd935aba22`. The published flake at `a3b5263a6314e3715679f9daf1ed6281466220d1` resolves to the same ISO output. The unattended installer installed that revision on a blank QEMU disk. The disk booted with the update timer enabled, Plasma animations set to `0`, pointer speed set to `0.4` and the Firefox sponsorship policy present.
