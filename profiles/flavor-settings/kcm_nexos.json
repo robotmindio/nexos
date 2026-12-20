@@ -1,9 +1,9 @@
 {
   "KPlugin": {
     "Name": "NexOS",
-    "Description": "Change the NexOS flavor and manage updates",
+    "Description": "Change the NexOS flavor and manage updates and backups",
     "Icon": "preferences-system"
   },
-  "X-KDE-Keywords": "NexOS,flavor,edition,server,workstation,update,updates",
+  "X-KDE-Keywords": "NexOS,flavor,edition,server,workstation,update,updates,backup,backups,restore,recovery",
   "X-KDE-System-Settings-Parent-Category": "system-administration"
 }

@@ -9,7 +9,7 @@ KCM.SimpleKCM {
             id: flavor
             Kirigami.FormData.label: qsTr("Flavor")
             Accessible.name: qsTr("Flavor")
-            enabled: !kcm.busy && !kcm.updates.busy
+            enabled: !kcm.busy && !kcm.updates.busy && !kcm.backups.busy
             textRole: "label"
             valueRole: "id"
             implicitContentWidthPolicy: Controls.ComboBox.WidestText
@@ -56,7 +56,7 @@ KCM.SimpleKCM {
 
         Controls.Button {
             text: qsTr("Check now")
-            enabled: !kcm.busy && !kcm.updates.busy && kcm.updates.enrolled
+            enabled: !kcm.busy && !kcm.updates.busy && !kcm.backups.busy && kcm.updates.enrolled
             onClicked: kcm.updates.checkNow()
         }
 
@@ -72,6 +72,17 @@ KCM.SimpleKCM {
             width: Math.min(implicitWidth, Kirigami.Units.gridUnit * 26)
             wrapMode: Text.Wrap
             text: qsTr("Restart to use the updated kernel.")
+        }
+
+        Kirigami.Separator {
+            Kirigami.FormData.isSection: true
+            Kirigami.FormData.label: qsTr("Backups")
+        }
+
+        Controls.Button {
+            text: qsTr("Manage backups…")
+            icon.name: "document-save"
+            onClicked: kcm.push("Backups.qml")
         }
     }
 }

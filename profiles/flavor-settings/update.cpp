@@ -102,6 +102,15 @@ QString UpdateSettings::result() const
     if (state == QStringLiteral("apply-failed")) {
         return tr("Could not apply the update.");
     }
+    if (state == QStringLiteral("held")) {
+        return tr("This release is on hold. Open Backups to resume stable updates.");
+    }
+    if (state == QStringLiteral("backup-failed")) {
+        return tr("The update stopped because NexOS could not save a verified system backup.");
+    }
+    if (state == QStringLiteral("recovery-required")) {
+        return tr("System recovery needs your attention. Open Backups to restore a verified system backup.");
+    }
     return tr("No recorded result");
 }
 

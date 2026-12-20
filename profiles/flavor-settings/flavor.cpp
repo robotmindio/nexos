@@ -1,3 +1,4 @@
+#include "backups.h"
 #include "update.h"
 
 #include <QFile>
@@ -38,11 +39,13 @@ class FlavorSettings : public KQuickConfigModule
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(QObject *updates READ updates CONSTANT)
+    Q_PROPERTY(QObject *backups READ backups CONSTANT)
 
 public:
     FlavorSettings(QObject *parent, const KPluginMetaData &data)
         : KQuickConfigModule(parent, data)
         , updateSettings(this)
+        , backupSettings(this)
     {
         setButtons(Apply);
         process.setProcessChannelMode(QProcess::MergedChannels);
@@ -75,6 +78,7 @@ public:
     bool busy() const { return process.state() != QProcess::NotRunning; }
     QString status() const { return message; }
     QObject *updates() { return &updateSettings; }
+    QObject *backups() { return &backupSettings; }
 
     void setSelection(const QString &value)
     {
@@ -99,7 +103,7 @@ public:
 
     void save() override
     {
-        if (selected.isEmpty() || busy() || updateSettings.busy()) {
+        if (selected.isEmpty() || busy() || updateSettings.busy() || backupSettings.busy()) {
             return;
         }
         setNeedsSave(false);
@@ -121,6 +125,7 @@ private:
     }
 
     UpdateSettings updateSettings;
+    BackupSettings backupSettings;
     QProcess process;
     QString selected;
     QString saved;
