@@ -143,9 +143,8 @@ write_recovery_flake() {
     cat > "$plan/flake.nix" <<FLAKE
 {
   inputs.nexos.url = "$source";
-  inputs.recoveryHelper = { url = "path:$recoveryRetry"; flake = false; };
 $package_inputs
-  outputs = { nexos, nixpkgs, recoveryHelper, ... }: {
+  outputs = { nexos, nixpkgs, ... }: {
     nixosConfigurations.nexos = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
       modules = [
@@ -153,17 +152,22 @@ $package_inputs
         nexos.nixosModules.updates
         { nix.settings.experimental-features = [ "nix-command" "flakes" ]; }
         {
-          environment.etc =
+          system.extraDependencies =
             let
               lock = builtins.fromJSON (builtins.readFile ./flake.lock);
               root = builtins.getAttr lock.root lock.nodes;
               source = builtins.getAttr root.inputs.nexos lock.nodes;
+              vendor = builtins.getAttr source.inputs.nixpkgs lock.nodes;
+              registeredPath = path: builtins.appendContext path (builtins.listToAttrs [ {
+                name = path;
+                value.path = true;
+              } ]);
             in
-            { "nexos-recovery-helper".source = recoveryHelper.outPath; }
-            // nixpkgs.lib.optionalAttrs (source.locked.type == "path") {
-              "nexos-recovery-media/nexos".source = nexos.outPath;
-              "nexos-recovery-media/nixpkgs".source = nixpkgs.outPath;
-            };
+            [ (registeredPath "$recoveryRetry") ]
+            ++ nixpkgs.lib.optionals (source.locked.type == "path") [
+              (registeredPath source.locked.path)
+              (registeredPath vendor.locked.path)
+            ];
         }
         ./configuration.nix
         ./recovery-settings.nix
