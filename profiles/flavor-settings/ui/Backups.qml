@@ -31,7 +31,7 @@ KCM.SimpleKCM {
     ColumnLayout {
         ColumnLayout {
             Layout.fillWidth: true
-            Layout.margins: Kirigami.Units.largeSpacing
+            Layout.margins: Kirigami.Units.largeSpacing * 2
             spacing: Kirigami.Units.largeSpacing
 
             Flow {
@@ -49,6 +49,7 @@ KCM.SimpleKCM {
                 Controls.Button {
                     text: qsTr("Import backup…")
                     icon.name: "document-import"
+                    flat: true
                     enabled: !page.working
                     onClicked: portable.choose(true)
                 }
@@ -163,6 +164,7 @@ KCM.SimpleKCM {
 
                         Controls.ItemDelegate {
                             Layout.fillWidth: true
+                            Layout.minimumHeight: Kirigami.Units.gridUnit * 2.5
                             enabled: !page.working
                             padding: Kirigami.Units.smallSpacing * 2
                             Accessible.name: qsTr("%1, %2").arg(row.title).arg(row.modelData.date)
@@ -174,7 +176,7 @@ KCM.SimpleKCM {
                                 Kirigami.Icon {
                                     Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                                     Layout.preferredHeight: Layout.preferredWidth
-                                    source: row.modelData.system ? "computer" : "preferences-desktop"
+                                    source: row.modelData.system ? "computer" : "user-identity-symbolic"
                                 }
 
                                 ColumnLayout {
@@ -230,6 +232,8 @@ KCM.SimpleKCM {
                 Layout.bottomMargin: Kirigami.Units.gridUnit * 2
                 visible: !page.hasHistory && !kcm.backups.busy && !kcm.backups.failed
                 icon.name: "document-save"
+                icon.width: Kirigami.Units.iconSizes.large
+                icon.height: icon.width
                 text: qsTr("No backups yet")
                 explanation: qsTr("Save your settings now, or import a backup from another NexOS computer.")
             }

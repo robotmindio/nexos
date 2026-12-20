@@ -1,6 +1,6 @@
 # Backups and recovery
 
-The Backups page in **System Settings → NexOS** shows system restore points and personal backups in date order. The history identifies the account or system scope, when a backup was made and the files it covers.
+The Backups page in **System Settings → NexOS** shows system restore points and personal backups by day. **Back up settings** saves a personal backup. Use **More backup actions → Back up system configuration** to save a system backup as an administrator. Open any version to review what changed and what it contains.
 
 ## Recover this computer
 
@@ -14,7 +14,7 @@ If the system cannot start, use a previous generation in the bootloader. Older g
 
 Export a personal backup from Backups to an encrypted repository on a USB drive or mounted NAS. Keep the repository password where you can recover it.
 
-Install the desired flavor from the NexOS USB and sign in to the new account. Open **System Settings → NexOS → Backups → Import backup**, select the repository and enter its password. Review the imported version and restore it from the history. The fresh installation supplies the new computer's bootloader, disk identifiers and account. Enroll the new device in services such as Tailscale from that computer.
+Install the desired flavor from the NexOS USB and sign in to the new account. Open **System Settings → NexOS → Backups → Import backup**, select the backup folder and enter its password. NexOS opens the imported version for review. Choose **Restore backup** to apply it. The fresh installation supplies the new computer's bootloader, disk identifiers and account. Enroll the new device in services such as Tailscale from that computer.
 
 The personal backup captures supported Plasma and GTK settings, wallpaper assets, registered AppImages and the user's Nix package profile. Restoring with **Install missing apps** recreates supported packages from their pinned Nixpkgs revisions and keeps the recipient's existing package choices. The preview identifies package sources that need manual installation. Administrator configuration stays in the original computer's system history.
 

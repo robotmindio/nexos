@@ -48,6 +48,11 @@ public:
         , backupSettings(this)
     {
         setButtons(Apply);
+        const auto updateButtons = [this] {
+            setButtons(depth() <= 1 || needsSave() ? Apply : NoAdditionalButton);
+        };
+        connect(this, &KQuickConfigModule::depthChanged, this, updateButtons);
+        connect(this, &KQuickConfigModule::needsSaveChanged, this, updateButtons);
         process.setProcessChannelMode(QProcess::MergedChannels);
         connect(&process, &QProcess::stateChanged, this, &FlavorSettings::busyChanged);
         connect(&process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {

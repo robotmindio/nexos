@@ -16,8 +16,9 @@ ColumnLayout {
 
     Kirigami.InlineMessage {
         Layout.fillWidth: true
-        visible: !kcm.backups.busy && text.length > 0
-        text: kcm.backups.message
+        visible: !kcm.backups.busy && kcm.backups.message.length > 0
+        text: "<qt>" + kcm.backups.message.replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>") + "</qt>"
         type: kcm.backups.failed ? Kirigami.MessageType.Error : Kirigami.MessageType.Positive
     }
 }

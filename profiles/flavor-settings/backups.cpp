@@ -37,7 +37,9 @@ QVariantList readHistory(const QJsonArray &entries, bool system)
         const auto created = QDateTime::fromString(object.value(QStringLiteral("createdAt")).toString(), Qt::ISODate);
         const auto local = created.toLocalTime();
         const auto day = local.date();
-        auto dayLabel = locale.toString(day, QLocale::ShortFormat);
+        const auto longDate = locale.toString(day, QLocale::LongFormat);
+        const auto clock = locale.toString(local.time(), QLocale::ShortFormat);
+        auto dayLabel = longDate;
         if (!day.isValid()) {
             dayLabel = BackupSettings::tr("Date unknown");
         } else if (day == today) {
@@ -51,8 +53,8 @@ QVariantList readHistory(const QJsonArray &entries, bool system)
             {QStringLiteral("time"), created},
             {QStringLiteral("day"), day.toString(Qt::ISODate)},
             {QStringLiteral("dayLabel"), dayLabel},
-            {QStringLiteral("clock"), locale.toString(local.time(), QLocale::ShortFormat)},
-            {QStringLiteral("date"), created.isValid() ? locale.toString(local, QLocale::ShortFormat) : dayLabel},
+            {QStringLiteral("clock"), clock},
+            {QStringLiteral("date"), created.isValid() ? BackupSettings::tr("%1 at %2").arg(longDate, clock) : dayLabel},
             {QStringLiteral("restorable"), object.value(QStringLiteral("restorable")).toBool(true)},
         });
     }
@@ -90,11 +92,15 @@ BackupSettings::BackupSettings(QObject *parent)
     , personalSpace(tr("Unknown"))
 {
     connect(&process, &QProcess::finished, this, &BackupSettings::finished);
-    connect(&process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart) {
-            finished(-1, QProcess::CrashExit);
-        }
-    });
+    connect(&process,
+            &QProcess::errorOccurred,
+            this,
+            [this](QProcess::ProcessError error) {
+                if (error == QProcess::FailedToStart && busy()) {
+                    finished(-1, QProcess::CrashExit);
+                }
+            },
+            Qt::QueuedConnection);
 }
 
 void BackupSettings::run(Command next, bool system, const QStringList &arguments, bool admin, const QString &password)
@@ -210,7 +216,7 @@ void BackupSettings::portable(Command next, const QUrl &folder, const QString &p
     }
     if (!folder.isLocalFile() || folder.toLocalFile().isEmpty() || password.isEmpty()
         || password.contains(QLatin1Char('\n')) || password.contains(QLatin1Char('\r'))) {
-        setFeedback(tr("Choose a mounted folder and enter its repository password."), true);
+        setFeedback(tr("Choose a backup folder and enter its password."), true);
         Q_EMIT changed();
         return;
     }
@@ -259,8 +265,8 @@ void BackupSettings::finished(int code, QProcess::ExitStatus status)
         error = tr("The action could not be authorized or started.");
     } else if (status != QProcess::NormalExit || code != 0) {
         if (completed == Command::Export || completed == Command::Import) {
-            error = completed == Command::Export ? tr("Could not export the backup. Check the folder and repository password.")
-                                                  : tr("Could not import a backup. Check the folder and repository password.");
+            error = completed == Command::Export ? tr("Could not export the backup. Check the folder and password.")
+                                                  : tr("Could not import the backup. Check the folder and password.");
         } else {
             error = errorOutput.isEmpty() ? tr("The backup command could not complete.") : errorOutput;
         }
@@ -326,7 +332,12 @@ void BackupSettings::finished(int code, QProcess::ExitStatus status)
     }
     case Command::Save:
         if (error.isEmpty()) {
-            setFeedback(system ? tr("System backup saved.") : tr("Personal backup saved."));
+            const auto saved = QJsonDocument::fromJson(output).object();
+            if (!system && !saved.value(QStringLiteral("changed")).toBool(true)) {
+                setFeedback(tr("Your settings are already backed up."));
+            } else {
+                setFeedback(system ? tr("System backup saved.") : tr("Personal backup saved."));
+            }
         }
         break;
     case Command::Restore:

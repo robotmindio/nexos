@@ -21,7 +21,7 @@ KCM.SimpleKCM {
     ColumnLayout {
         ColumnLayout {
             Layout.fillWidth: true
-            Layout.margins: Kirigami.Units.largeSpacing
+            Layout.margins: Kirigami.Units.largeSpacing * 2
             spacing: Kirigami.Units.largeSpacing
 
             ColumnLayout {
@@ -62,6 +62,7 @@ KCM.SimpleKCM {
                     visible: !page.system
                     text: qsTr("Export backup…")
                     icon.name: "document-export"
+                    flat: true
                     enabled: !page.working && kcm.backups.selected.id !== undefined
                     onClicked: portable.choose(false)
                 }

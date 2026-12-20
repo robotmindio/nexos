@@ -8,6 +8,8 @@ Controls.Dialog {
     id: dialog
 
     property bool importing: false
+    property url backupFolder
+    readonly property string folderPath: decodeURIComponent(backupFolder.toString().replace(/^file:\/\//, ""))
 
     function choose(forImport) {
         importing = forImport
@@ -29,9 +31,9 @@ Controls.Dialog {
         const secret = password.text
         password.clear()
         if (importing) {
-            kcm.backups.importBackup(folderChooser.selectedFolder, secret)
+            kcm.backups.importBackup(backupFolder, secret)
         } else {
-            kcm.backups.exportBackup(folderChooser.selectedFolder, secret)
+            kcm.backups.exportBackup(backupFolder, secret)
         }
     }
     onClosed: password.clear()
@@ -41,11 +43,15 @@ Controls.Dialog {
 
         Controls.Label {
             Layout.fillWidth: true
-            text: decodeURIComponent(folderChooser.selectedFolder.toString().replace(/^file:\/\//, ""))
+            text: dialog.folderPath
             textFormat: Text.PlainText
-            wrapMode: Text.WrapAnywhere
-            maximumLineCount: 2
-            elide: Text.ElideRight
+            elide: Text.ElideMiddle
+            font: Kirigami.Theme.smallFont
+            Controls.ToolTip.text: text
+            Controls.ToolTip.visible: truncated && folderHover.hovered
+            HoverHandler {
+                id: folderHover
+            }
         }
 
         Controls.Label {
@@ -90,6 +96,9 @@ Controls.Dialog {
 
         title: dialog.importing ? qsTr("Open a backup folder") : qsTr("Choose where to save the backup")
         acceptLabel: qsTr("Use this folder")
-        onAccepted: dialog.open()
+        onAccepted: {
+            dialog.backupFolder = selectedFolder
+            dialog.open()
+        }
     }
 }
