@@ -2,7 +2,7 @@
   "schema_version": "0.1.0",
   "validation_kind": "specification",
   "qualifies_runtime": false,
-  "recorded_at": "2026-12-14T13:32:14.247728Z",
+  "recorded_at": "2026-12-20T02:05:31.261587Z",
   "result": "passed",
   "checks": [
     {
@@ -24,19 +24,19 @@
     },
     {
       "name": "local_markdown_links",
-      "count": 201
+      "count": 192
     }
   ],
   "problems": [],
   "toolchain": {
     "python": "3.12.3",
-    "jsonschema": "4.25.1",
+    "jsonschema": "4.26.0",
     "referencing": "0.37.0"
   },
   "input_manifest": [
     {
       "path": "AGENTS.md",
-      "sha256": "6c66bc5a72cb811d4fba2bcecefee4500918c6c63051e94fb4bc6482e7660321"
+      "sha256": "728b08e987c84aca46a277e98c84050d05171384452afc7b8e09db60caec764b"
     },
     {
       "path": "Makefile",
@@ -44,7 +44,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "214e4c4fadd449a9d152e0b2b0a880dde515f2a898f51a0c59451ccb1d6489b2"
+      "sha256": "1abfa83d7ceaab48d8131dcb984a5c66346714d496f43e2888fa76434da01ee3"
     },
     {
       "path": "audits/REVIEW-2026-11-24.es.md",
@@ -135,6 +135,10 @@
       "sha256": "2fb79ec6e28796c964bcb986c1106cfd73cba1d16131dabb23087ad9497316d9"
     },
     {
+      "path": "docs/INSTALL.md",
+      "sha256": "7d3ddfd1ecb5f1219bc9e190086df068b7caee32a3de6409cbdb0fe0b8724ee3"
+    },
+    {
       "path": "docs/INTEGRATION.md",
       "sha256": "461c410944fed24e96fdc30fb4fe864fa3630fef2aeecb5ab547c33a0a77d585"
     },
@@ -199,6 +203,22 @@
       "sha256": "9455250a3a08d95b09fef344cfc6317b7671102eccff705d42d5692ab153318f"
     },
     {
+      "path": "profiles/flavor-settings/CMakeLists.txt",
+      "sha256": "62110c69c56dcb7661ff52dbf431f219845e703947ecac581b083f35427a5ae2"
+    },
+    {
+      "path": "profiles/flavor-settings/kcm_nexos.json",
+      "sha256": "9280d57b0e8a551c846fe326c249b2b15a2efc3ae5f90b2c5798719ea8d23ab0"
+    },
+    {
+      "path": "profiles/live-boot-theme.txt",
+      "sha256": "8950b18d340bfd25c9ae7a07e610147f977d833ca5b6b3a62b7f17c202d89f8a"
+    },
+    {
+      "path": "profiles/nexos-appimage.py",
+      "sha256": "8258d30eb7e936c9ad4387a6c38cdd53214b750f952345a427e36e90138edc34"
+    },
+    {
       "path": "program/EXECUTION.md",
       "sha256": "98bf7aefe31fe90bdc03c2dd0791c441cf0c32e127c83df030fbc9defa9c1e89"
     },
@@ -224,7 +244,7 @@
     },
     {
       "path": "program/state.json",
-      "sha256": "1d40e442a5dfdcf1a6eb67fcdf8e1567b9a53f2b5bd3bfa598d8a2aff48c444c"
+      "sha256": "0a1b044984f76852d190e04cc9892e5874db00470df52a700aed2da24b48a86a"
     },
     {
       "path": "program/work-packages/P00.md",

@@ -185,7 +185,7 @@ Both ISOs booted under QEMU `8.2.2` with KVM, BIOS and no network or persistent 
 
 Both live images exposed `/etc/nexos/install/edition.nix`. The console file imported `./nexos.nix`. The Plasma file imported `./nexos.nix` and `./plasma.nix`. Both editions installed successfully to fresh virtual disks and booted without the ISO. Git 2.54.0 was available in both installed systems. The Plasma services were active on the Plasma installation, and the console installation lacked both desktop executables.
 
-The disk tests used the [README recipe](../README.md#install-an-edition-to-disk), ext4, BIOS GRUB and a test user. The initial console install hit a disabled flakes feature when `nixos-install` used the default Nixpkgs lookup. Passing the bundled channel explicitly with `-I` resolved the error and was used for both successful installs.
+The disk tests used the [manual installation recipe](../docs/INSTALL.md#manual-installation), ext4, BIOS GRUB and a test user. The initial console install hit a disabled flakes feature when `nixos-install` used the default Nixpkgs lookup. Passing the bundled channel explicitly with `-I` resolved the error and was used for both successful installs.
 
 ## Original single-edition image
 
