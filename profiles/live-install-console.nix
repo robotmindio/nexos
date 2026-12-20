@@ -10,7 +10,7 @@
       text = ''
         edition=${lib.escapeShellArg config.nexos.flavorName}
         recovery_selected=no
-        recovery_point=''
+        recovery_point=""
       '' + builtins.readFile ../scripts/install-console.sh;
     })
   ];
