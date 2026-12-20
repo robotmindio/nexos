@@ -92,7 +92,7 @@ in
     installShellFiles
     ninja
     nukeReferences
-    shellcheck
+    shellcheck-minimal
     strace
     strace.man
     texinfo
