@@ -7,9 +7,44 @@
     let
       system = "x86_64-linux";
       installerModules = "${nixpkgs}/nixos/modules/installer/cd-dvd";
+      installedSystem = edition: uefi: nixpkgs.lib.nixosSystem {
+        inherit system;
+        modules = [
+          self.nixosModules.${edition}
+          self.nixosModules.updates
+          ({ lib, pkgs, ... }: {
+            networking.networkmanager.enable = true;
+            boot.loader = if uefi then {
+              systemd-boot.enable = true;
+              efi.canTouchEfiVariables = true;
+            } else {
+              grub.enable = true;
+              grub.device = "/dev/vda";
+            };
+            fileSystems = {
+              "/" = {
+                device = "/dev/disk/by-label/NEXOS_ROOT";
+                fsType = "ext4";
+              };
+            } // lib.optionalAttrs uefi {
+              "/boot" = {
+                device = "/dev/disk/by-label/NEXOS_EFI";
+                fsType = "vfat";
+              };
+            };
+            i18n.glibcLocales = pkgs.glibcLocales;
+            nix.settings.experimental-features = [ "nix-command" "flakes" ];
+            system.stateVersion = "26.05";
+          })
+        ];
+      };
+      installedClosures = nixpkgs.lib.genAttrs [ "server" "desktop" "server-nes" "desktop-nes" ]
+        (edition: (installedSystem edition false).config.system.build.toplevel);
+      efiInstaller = (installedSystem "server" true).config.system.build.installBootLoader;
       liveModules = edition: graphical: [
         self.nixosModules.${edition}
         ./profiles/live-iso.nix
+        { isoImage.storeContents = [ installedClosures.${edition} efiInstaller ]; }
       ] ++ (if graphical then [
         "${installerModules}/installation-cd-graphical-calamares.nix"
         ./profiles/live-install.nix
@@ -35,6 +70,7 @@
       sharedInstallerMedia = { lib, ... }: {
         nixpkgs.hostPlatform = system;
         isoImage.volumeID = lib.mkForce "NEXOS_INSTALLER";
+        isoImage.storeContents = builtins.attrValues installedClosures;
       };
       installerFlavor = edition: graphical: {
         inheritParentConfig = false;
