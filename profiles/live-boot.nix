@@ -2,6 +2,7 @@
 
 let
   name = config.nexos.flavorName;
+  menuTitle = if config.specialisation == { } then name else "NexOS Installer";
   fonts = "${pkgs.dejavu_fonts}/share/fonts/truetype";
 in
 {
@@ -28,7 +29,7 @@ in
     '';
 
     syslinuxTheme = ''
-      MENU TITLE ${name}
+      MENU TITLE ${menuTitle}
       MENU RESOLUTION 800 600
       MENU CLEAR
       MENU WIDTH 64

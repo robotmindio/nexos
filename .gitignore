@@ -2,6 +2,7 @@ __pycache__/
 *.py[cod]
 .venv/
 /result
+/result-installer
 /result-plasma
 /result-server
 /result-desktop
