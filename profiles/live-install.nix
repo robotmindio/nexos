@@ -1,4 +1,11 @@
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  nexosRecoveryMediaSource ? ../.,
+  nexosRecoveryMediaRevision ? "",
+  ...
+}:
 
 let
   edition = {
@@ -37,6 +44,9 @@ let
       recoveryTimeZones=${pkgs.tzdata}/share/zoneinfo
       recoveryLocales=${pkgs.glibcLocales}/lib/locale/locale-archive
       recoveryKeyMaps=${pkgs.kbd}/share/keymaps
+      recoveryMediaSource=${nexosRecoveryMediaSource}
+      recoveryMediaRevision=${lib.escapeShellArg nexosRecoveryMediaRevision}
+      recoveryMediaNixpkgs=${pkgs.path}
     '' + connection + builtins.readFile ../scripts/restore-nexos.sh + builtins.readFile ../scripts/install-console.sh;
   };
   installedFlake = pkgs.writeText "nexos-install-flake.nix" ''
@@ -60,6 +70,29 @@ let
 in
 {
   nix.settings.experimental-features = [ "nix-command" "flakes" ];
+
+  # The live runtime already brings GRUB, the full locale archive and stdenvNoCC.
+  # Retain the remaining boot modules and build inputs used to assemble a new
+  # host when the repository and installer are the only available sources.
+  isoImage.storeContents = with pkgs; [
+    config.boot.kernelPackages.kernel.modules
+    stdenv
+    file.dev
+    libxml2.dev
+    libxslt.bin
+    libxslt.dev
+    lndir
+    makeBinaryWrapper
+    makeWrapper
+    installShellFiles
+    ninja
+    strace
+    strace.man
+    texinfo
+    updateAutotoolsGnuConfigScriptsHook
+    xz.dev
+    zstd.dev
+  ];
 
   environment.systemPackages = [
     restoreNexos

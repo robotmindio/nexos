@@ -24,6 +24,24 @@ available_disks() {
                 all(.mountpoints[]?; . == null)))]'
 }
 
+write_host_configuration() {
+    cat > "$1/configuration.nix" <<EOF
+{
+  imports = [ ./hardware-configuration.nix ];
+$boot_config
+${filesystem_config:-}
+  networking.hostName = "$hostname";
+  networking.networkmanager.enable = true;
+  boot.kernelParams = [ "console=tty0" "console=ttyS0,115200n8" ];
+  users.users."$username" = {
+    isNormalUser = true;
+    extraGroups = [ "wheel" "networkmanager" ];
+  };
+  system.stateVersion = "26.05";
+}
+EOF
+}
+
 if [[ ${recovery_selected:-} == yes ]]; then
     printf '\nInstall and restore %s\n\n' "$edition"
 else
@@ -95,6 +113,30 @@ if [[ ${recovery_selected:-} != yes ]]; then
         fail 'Could not find this flavor on NexOS stable. Check your connection and the release.'
 fi
 
+if [[ -d /sys/firmware/efi ]]; then
+    uefi=1
+    boot_config='
+  boot.loader.systemd-boot.enable = true;
+  boot.loader.efi.canTouchEfiVariables = true;'
+else
+    uefi=0
+    boot_disk=$disk
+    disk_link=$(lsblk --noheadings --nodeps --raw --output ID-LINK "$disk")
+    if [[ $disk_link =~ ^[a-zA-Z0-9._:+-]+$ && /dev/disk/by-id/$disk_link -ef $disk ]]; then
+        boot_disk=/dev/disk/by-id/$disk_link
+    fi
+    boot_config="
+  boot.loader.grub.enable = true;
+  boot.loader.grub.device = \"$boot_disk\";"
+fi
+
+system_uuid=''
+efi_id=''
+filesystem_config=''
+if [[ ${recovery_offline:-no} == yes ]]; then
+    prepare_offline_recovery
+fi
+
 root=$(mktemp -d /mnt/nexos.XXXXXXXX)
 cleanup() {
     local result=$?
@@ -121,31 +163,18 @@ jq -e --arg disk "$disk" --argjson id "$disk_id" \
     fail 'The selected disk changed or is in use. Start the installer again.'
 
 printf '\nPreparing %s…\n' "$disk"
-if [[ -d /sys/firmware/efi ]]; then
-    uefi=1
+if (( uefi )); then
     sfdisk --lock=yes --wipe always --wipe-partitions always "$disk" <<'EOF'
 label: gpt
 size=1GiB, type=uefi, name=NEXOS_EFI
 type=linux, name=NEXOS_ROOT
 EOF
-    boot_config='
-  boot.loader.systemd-boot.enable = true;
-  boot.loader.efi.canTouchEfiVariables = true;'
 else
-    uefi=0
-    boot_disk=$disk
-    disk_link=$(lsblk --noheadings --nodeps --raw --output ID-LINK "$disk")
-    if [[ $disk_link =~ ^[a-zA-Z0-9._:+-]+$ && /dev/disk/by-id/$disk_link -ef $disk ]]; then
-        boot_disk=/dev/disk/by-id/$disk_link
-    fi
     sfdisk --lock=yes --wipe always --wipe-partitions always "$disk" <<'EOF'
 label: gpt
 size=2MiB, type=21686148-6449-6E6F-744E-656564454649, name=NEXOS_BIOS
 type=linux, name=NEXOS_ROOT
 EOF
-    boot_config="
-  boot.loader.grub.enable = true;
-  boot.loader.grub.device = \"$boot_disk\";"
 fi
 udevadm settle
 [[ $(<"/sys/class/block/${disk##*/}/diskseq") == "$disk_id" ]] ||
@@ -153,32 +182,29 @@ udevadm settle
 parts=$(lsblk --noheadings --paths --raw --output PATH,PARTLABEL "$disk")
 system_partition=$(awk '$2 == "NEXOS_ROOT" { print $1 }' <<< "$parts")
 [[ -b $system_partition ]] || fail 'Could not find the new system partition.'
-mkfs.ext4 -q "$system_partition"
+system_format=(-q)
+if [[ -n $system_uuid ]]; then
+    system_format+=(-U "$system_uuid")
+fi
+mkfs.ext4 "${system_format[@]}" "$system_partition"
 mount -t ext4 "$system_partition" "$root"
 if (( uefi )); then
     efi_partition=$(awk '$2 == "NEXOS_EFI" { print $1 }' <<< "$parts")
     [[ -b $efi_partition ]] || fail 'Could not find the new EFI partition.'
-    mkfs.fat -F 32 "$efi_partition"
+    efi_format=(-F 32)
+    if [[ -n $efi_id ]]; then
+        efi_format+=(-i "$efi_id")
+    fi
+    mkfs.fat "${efi_format[@]}" "$efi_partition"
     mkdir "$root/boot"
     mount -t vfat "$efi_partition" "$root/boot"
 fi
 udevadm settle
 
-nixos-generate-config --root "$root"
-cat > "$root/etc/nixos/configuration.nix" <<EOF
-{
-  imports = [ ./hardware-configuration.nix ];
-$boot_config
-  networking.hostName = "$hostname";
-  networking.networkmanager.enable = true;
-  boot.kernelParams = [ "console=tty0" "console=ttyS0,115200n8" ];
-  users.users."$username" = {
-    isNormalUser = true;
-    extraGroups = [ "wheel" "networkmanager" ];
-  };
-  system.stateVersion = "26.05";
-}
-EOF
+if [[ ${recovery_offline:-no} != yes ]]; then
+    nixos-generate-config --root "$root"
+    write_host_configuration "$root/etc/nixos"
+fi
 
 printf '\nInstalling %s…\n' "$edition"
 if [[ ${recovery_selected:-} == yes ]]; then
@@ -193,8 +219,14 @@ unset password_hash
 recovery_pending=no
 if [[ ${recovery_selected:-} == yes ]]; then
     printf '\nRestoring the selected point for %s…\n' "$username"
-    if ! apply_recovery_account "$root" "$username"; then
+    if apply_recovery_account "$root" "$username"; then
+        :
+    else
+        recovery_result=$?
         recovery_pending=yes
+        if (( recovery_result == 3 )); then
+            printf 'Settings and selected files were restored. Pinned Nix apps still need a connection to finish.\n'
+        fi
         if [[ -x $root/etc/nexos-recovery/retry ]]; then
             printf 'NexOS is installed. To retry recovery after boot, sign in as %s and run /etc/nexos-recovery/retry.\n' "$username" >&2
         else

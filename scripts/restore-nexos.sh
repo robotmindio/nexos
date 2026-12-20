@@ -108,38 +108,42 @@ official_git=https://github.com/robotmindio/nexos.git
 release_prefix=github:robotmindio/nexos
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0
 git init --quiet --bare "$work/official.git"
-git -c protocol.allow=never -c protocol.https.allow=always -C "$work/official.git" fetch \
-    --quiet --no-tags --filter=blob:none "$official_git" +refs/heads/stable:refs/heads/stable ||
-    recovery_fail 'Could not verify the official stable release. Connect this installer to the internet and retry. No disk has been changed.'
-stable_revision=$(git -C "$work/official.git" rev-parse --verify refs/heads/stable)
 supported_release() {
-    nix eval --raw "$release_prefix/$1#nixosModules.$edition_module" --apply builtins.typeOf >/dev/null &&
-        nix eval --raw "$release_prefix/$1#nixosModules.updates" --apply builtins.typeOf >/dev/null
+    timeout 45s nix eval --raw "$release_prefix/$1#nixosModules.$edition_module" --apply builtins.typeOf >/dev/null &&
+        timeout 45s nix eval --raw "$release_prefix/$1#nixosModules.updates" --apply builtins.typeOf >/dev/null
 }
 
-if [[ -n $saved_revision ]] &&
-    git -C "$work/official.git" merge-base --is-ancestor "$saved_revision" "$stable_revision" 2>/dev/null &&
-    supported_release "$saved_revision"; then
-    recovery_revision=$saved_revision
-else
-    supported_release "$stable_revision" ||
-        recovery_fail 'Current stable does not provide the saved flavor. No disk has been changed.'
-    printf '\nThe saved release is unavailable from verified official stable history.\n'
-    printf 'Available release  %s\nFlavor  %s\n' "$stable_revision" "$edition"
-    read -r -p 'Type USE STABLE to install this release (Enter to cancel): ' use_stable
-    [[ $use_stable == 'USE STABLE' ]] || exit 0
-    recovery_revision=$stable_revision
+recovery_revision=''
+recovery_offline=no
+if timeout 45s git -c protocol.allow=never -c protocol.https.allow=always -C "$work/official.git" fetch \
+    --quiet --no-tags --filter=blob:none "$official_git" +refs/heads/stable:refs/heads/stable; then
+    stable_revision=$(git -C "$work/official.git" rev-parse --verify refs/heads/stable)
+    if [[ -n $saved_revision ]] &&
+        git -C "$work/official.git" merge-base --is-ancestor "$saved_revision" "$stable_revision" 2>/dev/null &&
+        supported_release "$saved_revision"; then
+        recovery_revision=$saved_revision
+    elif supported_release "$stable_revision"; then
+        printf '\nThe saved release is unavailable from verified official stable history.\n'
+        printf 'Available release  %s\nFlavor  %s\n' "$stable_revision" "$edition"
+        read -r -p 'Type USE STABLE to install this release (Enter to cancel): ' use_stable
+        [[ $use_stable == 'USE STABLE' ]] || exit 0
+        recovery_revision=$stable_revision
+    fi
 fi
-printf 'Installing verified release %s.\n' "$recovery_revision"
 
 plan=$work/plan
 mkdir "$plan"
 write_recovery_flake() {
-    local source=$1
+    local source=$1 package_inputs='  inputs.nixpkgs.follows = "nexos/nixpkgs";'
+    if [[ $# == 2 ]]; then
+        package_inputs="
+  inputs.nixpkgs.url = \"path:$2\";
+  inputs.nexos.inputs.nixpkgs.follows = \"nixpkgs\";"
+    fi
     cat > "$plan/flake.nix" <<FLAKE
 {
   inputs.nexos.url = "$source";
-  inputs.nixpkgs.follows = "nexos/nixpkgs";
+$package_inputs
   outputs = { nexos, nixpkgs, ... }: {
     nixosConfigurations.nexos = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
@@ -155,26 +159,62 @@ write_recovery_flake() {
 }
 FLAKE
 }
-write_recovery_flake "$release_prefix/$recovery_revision"
-nix flake lock --log-format raw "path:$plan" ||
-    recovery_fail 'Could not load the verified release and its pinned inputs. No disk has been changed.'
-jq -e --arg rev "$recovery_revision" '
-    .nodes[.nodes[.root].inputs.nexos].locked as $pin |
-    select([$pin.type, $pin.owner, $pin.repo, $pin.rev] == ["github", "robotmindio", "nexos", $rev]) |
-    .nodes[.nodes[.root].inputs.nexos].original =
-        {type: "github", owner: "robotmindio", repo: "nexos", ref: "stable"}
-' "$plan/flake.lock" > "$plan/stable.lock" ||
-    recovery_fail 'The resolved release pin did not match the verified point.'
-mv -- "$plan/stable.lock" "$plan/flake.lock"
-write_recovery_flake "$release_prefix/stable"
 
-install_recovery_system() {
-    local root=$1
-    # Hardware, account and bootloader configuration comes from the normal installer.
-    install -m 0644 "$plan/flake.nix" "$plan/flake.lock" "$root/etc/nixos/"
-    install -m 0644 "$work/setup.json" "$root/etc/nixos/recovery-settings.json"
-    cat > "$root/etc/nixos/recovery-settings.nix" <<'NIX'
-{ lib, ... }:
+lock_online_release() {
+    write_recovery_flake "$release_prefix/$recovery_revision" || return 1
+    timeout 120s nix flake lock --log-format raw "path:$plan" || return 1
+    jq -e --arg rev "$recovery_revision" '
+        .nodes[.nodes[.root].inputs.nexos].locked as $pin |
+        select([$pin.type, $pin.owner, $pin.repo, $pin.rev] == ["github", "robotmindio", "nexos", $rev]) |
+        .nodes[.nodes[.root].inputs.nexos].original =
+            {type: "github", owner: "robotmindio", repo: "nexos", ref: "stable"}
+    ' "$plan/flake.lock" > "$plan/stable.lock" || return 1
+    mv -- "$plan/stable.lock" "$plan/flake.lock" || return 1
+    write_recovery_flake "$release_prefix/stable"
+}
+
+lock_media_release() {
+    [[ -f $recoveryMediaSource/flake.lock && -d $recoveryMediaNixpkgs/nixos ]] ||
+        recovery_fail 'This installer does not contain a complete source for offline recovery.'
+    printf '\nThe verified online release could not be loaded. The USB can try installing its bundled release.\n'
+    printf 'Saved release  %s\nMedia release  %s\nFlavor  %s\n' \
+        "${saved_revision:-unknown}" "${recoveryMediaRevision:-local USB build}" "$edition"
+    printf 'If the media cannot build this exact system offline, the installer will stop before erasing the disk.\n'
+    read -r -p 'Type USE MEDIA to try this release (Enter to cancel): ' use_media
+    [[ $use_media == 'USE MEDIA' ]] || exit 0
+    rm -f -- "$plan/flake.lock" "$plan/stable.lock"
+    write_recovery_flake "path:$recoveryMediaSource" "$recoveryMediaNixpkgs"
+    nix flake lock --offline --log-format raw "path:$plan" ||
+        recovery_fail 'Could not lock the trusted NexOS sources on the USB. No disk has been changed.'
+    jq -e --arg source "$recoveryMediaSource" --arg pkgs "$recoveryMediaNixpkgs" \
+        --slurpfile media "$recoveryMediaSource/flake.lock" '
+        .nodes[.root].inputs as $root |
+        .nodes[$root.nexos].locked as $localSystem |
+        .nodes[$root.nixpkgs].locked as $localPkgs |
+        ($media[0].nodes[$media[0].root].inputs.nixpkgs) as $vendor |
+        select([$localSystem.type, $localSystem.path, $localPkgs.type, $localPkgs.path] == ["path", $source, "path", $pkgs]) |
+        .nodes[$root.nexos].original = {type: "github", owner: "robotmindio", repo: "nexos", ref: "stable"} |
+        .nodes[$root.nexos].inputs.nixpkgs = $root.nixpkgs |
+        .nodes[$root.nixpkgs].original = $media[0].nodes[$vendor].original |
+        .nodes[.root].inputs.nixpkgs = ["nexos", "nixpkgs"]
+    ' "$plan/flake.lock" > "$plan/stable.lock" ||
+        recovery_fail 'The installer could not verify the identity of its bundled sources.'
+    mv -- "$plan/stable.lock" "$plan/flake.lock"
+    write_recovery_flake "$release_prefix/stable"
+    recovery_offline=yes
+}
+
+if [[ -n $recovery_revision ]] && lock_online_release; then
+    printf 'Installing verified release %s.\n' "$recovery_revision"
+else
+    lock_media_release
+fi
+
+write_recovery_setup() {
+    local config=$1
+    install -m 0644 "$work/setup.json" "$config/recovery-settings.json"
+    cat > "$config/recovery-settings.nix" <<'NIX'
+{ lib, pkgs, ... }:
 let
   preferences = builtins.fromJSON (builtins.readFile ./recovery-settings.json);
 in
@@ -182,15 +222,64 @@ lib.optionalAttrs (preferences ? timeZone) { time.timeZone = preferences.timeZon
 // lib.optionalAttrs (preferences ? defaultLocale) { i18n.defaultLocale = preferences.defaultLocale; }
 // lib.optionalAttrs (preferences ? keyMap) { console.keyMap = preferences.keyMap; }
 NIX
-    nixos-install --root "$root" --flake "path:$root/etc/nixos#nexos" \
-        --no-update-lock-file --no-root-passwd --no-channel-copy
+    if [[ $recovery_offline == yes ]]; then
+        printf '%s\n' '// { i18n.glibcLocales = pkgs.glibcLocales; }' >> "$config/recovery-settings.nix"
+    fi
+}
+
+prepare_offline_recovery() {
+    system_uuid=$(uuidgen --random)
+    filesystem_config="
+  fileSystems.\"/\" = { device = \"/dev/disk/by-uuid/$system_uuid\"; fsType = \"ext4\"; };"
+    if (( uefi )); then
+        efi_id=$(od -An -N4 -tx4 /dev/urandom | tr -d '[:space:]')
+        efi_id=${efi_id^^}
+        filesystem_config+="
+  fileSystems.\"/boot\" = {
+    device = \"/dev/disk/by-uuid/${efi_id:0:4}-${efi_id:4}\";
+    fsType = \"vfat\";
+    options = [ \"fmask=0077\" \"dmask=0077\" ];
+  };"
+    fi
+    write_host_configuration "$plan"
+    nixos-generate-config --show-hardware-config --no-filesystems > "$plan/hardware-configuration.nix"
+    write_recovery_setup "$plan"
+    printf '\nBuilding the exact target system using the installer media…\n'
+    nix build --offline --no-update-lock-file --out-link "$work/system" \
+        "path:$plan#nixosConfigurations.nexos.config.system.build.toplevel" ||
+        recovery_fail 'The media lacks inputs for this offline system build. Connect to the internet and try again. No disk has been changed.'
+    recovery_closure=$(readlink -f "$work/system")
+    [[ -x $recovery_closure/bin/switch-to-configuration ]] ||
+        recovery_fail 'The media did not build an installable system. No disk has been changed.'
+}
+
+install_recovery_system() {
+    local root=$1 config=$1/etc/nixos
+    if [[ $recovery_offline == yes ]]; then
+        install -d -m 0755 "$config"
+        install -m 0644 "$plan/"{configuration.nix,hardware-configuration.nix,flake.nix,flake.lock,recovery-settings.nix,recovery-settings.json} "$config/"
+        nixos-install --root "$root" --system "$recovery_closure" --no-root-passwd --no-channel-copy
+        nix copy --offline --to "local?root=$root" "$recoveryMediaSource" "$recoveryMediaNixpkgs"
+        ln -s "$recoveryMediaSource" "$root/nix/var/nix/gcroots/nexos-recovery-media-source"
+        ln -s "$recoveryMediaNixpkgs" "$root/nix/var/nix/gcroots/nexos-recovery-media-nixpkgs"
+    else
+        # Hardware, account and bootloader configuration comes from the guided installer.
+        install -m 0644 "$plan/flake.nix" "$plan/flake.lock" "$config/"
+        write_recovery_setup "$config"
+        nixos-install --root "$root" --flake "path:$config#nexos" \
+            --no-update-lock-file --no-root-passwd --no-channel-copy
+    fi
 }
 
 apply_recovery_account() {
     local root=$1 username=$2 mount_target='/mnt/nexos-recovery-source'
+    local restore_args=()
+    if [[ $recovery_offline == yes ]] && jq -e '.packages | length > 0' "$work/point.json" > /dev/null; then
+        restore_args+=(--without-apps)
+    fi
     local connection="$work/connection.json"
     # The selected official release can predate the recovery engine.
-    nix copy --to "local?root=$root" "$recoveryRetry" || return 1
+    nix copy --offline --to "local?root=$root" "$recoveryRetry" || return 1
     install -d -m 0755 "$root/etc/nexos-recovery" "$root/nix/var/nix/gcroots" || return 1
     ln -s "$recoveryRetry" "$root/nix/var/nix/gcroots/nexos-recovery-retry" || return 1
     printf '%s\t%s\n' "$username" "$recovery_point" > "$root/etc/nexos-recovery/pending" || return 1
@@ -214,7 +303,8 @@ apply_recovery_account() {
         engine=$2
         point=$3
         system=$4
-        "$system/nix-daemon" --daemon </dev/null >&2 &
+        shift 4
+        NIX_REMOTE=local "$system/nix-daemon" --daemon </dev/null >&2 &
         daemon=$!
         cleanup_daemon() {
             kill "$daemon" 2>/dev/null || true
@@ -232,8 +322,12 @@ apply_recovery_account() {
         "$system/runuser" -u "$user" -- "$system/env" -i \
             HOME="/home/$user" USER="$user" LOGNAME="$user" PATH="$system" \
             SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt NIX_REMOTE=daemon \
-            "$engine" restore --yes "$point"
-    ' nexos-apply "$username" "$recoveryEngine" "$recovery_point" "$system" < "$connection" || return 1
+            "$engine" restore --yes "$point" "$@"
+    ' nexos-apply "$username" "$recoveryEngine" "$recovery_point" "$system" "${restore_args[@]}" < "$connection" || return 1
+
+    if (( ${#restore_args[@]} > 0 )); then
+        return 3
+    fi
 
     rm -- "$root/etc/nexos-recovery/retry" "$root/etc/nexos-recovery/pending" \
         "$root/nix/var/nix/gcroots/nexos-recovery-retry" || return 1
