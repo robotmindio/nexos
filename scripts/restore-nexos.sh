@@ -143,14 +143,28 @@ write_recovery_flake() {
     cat > "$plan/flake.nix" <<FLAKE
 {
   inputs.nexos.url = "$source";
+  inputs.recoveryHelper = { url = "path:$recoveryRetry"; flake = false; };
 $package_inputs
-  outputs = { nexos, nixpkgs, ... }: {
+  outputs = { nexos, nixpkgs, recoveryHelper, ... }: {
     nixosConfigurations.nexos = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
       modules = [
         nexos.nixosModules.$edition_module
         nexos.nixosModules.updates
         { nix.settings.experimental-features = [ "nix-command" "flakes" ]; }
+        {
+          environment.etc =
+            let
+              lock = builtins.fromJSON (builtins.readFile ./flake.lock);
+              root = builtins.getAttr lock.root lock.nodes;
+              source = builtins.getAttr root.inputs.nexos lock.nodes;
+            in
+            { "nexos-recovery-helper".source = recoveryHelper.outPath; }
+            // nixpkgs.lib.optionalAttrs (source.locked.type == "path") {
+              "nexos-recovery-media/nexos".source = nexos.outPath;
+              "nexos-recovery-media/nixpkgs".source = nixpkgs.outPath;
+            };
+        }
         ./configuration.nix
         ./recovery-settings.nix
       ];
@@ -259,9 +273,6 @@ install_recovery_system() {
         install -d -m 0755 "$config"
         install -m 0644 "$plan/"{configuration.nix,hardware-configuration.nix,flake.nix,flake.lock,recovery-settings.nix,recovery-settings.json} "$config/"
         nixos-install --root "$root" --system "$recovery_closure" --no-root-passwd --no-channel-copy
-        nix copy --offline --to "local?root=$root" "$recoveryMediaSource" "$recoveryMediaNixpkgs"
-        ln -s "$recoveryMediaSource" "$root/nix/var/nix/gcroots/nexos-recovery-media-source"
-        ln -s "$recoveryMediaNixpkgs" "$root/nix/var/nix/gcroots/nexos-recovery-media-nixpkgs"
     else
         # Hardware, account and bootloader configuration comes from the guided installer.
         install -m 0644 "$plan/flake.nix" "$plan/flake.lock" "$config/"
@@ -278,10 +289,10 @@ apply_recovery_account() {
         restore_args+=(--without-apps)
     fi
     local connection="$work/connection.json"
-    # The selected official release can predate the recovery engine.
-    nix copy --offline --to "local?root=$root" "$recoveryRetry" || return 1
-    install -d -m 0755 "$root/etc/nexos-recovery" "$root/nix/var/nix/gcroots" || return 1
-    ln -s "$recoveryRetry" "$root/nix/var/nix/gcroots/nexos-recovery-retry" || return 1
+    # This trusted helper came through the normal NixOS install closure, even
+    # when the selected NexOS release predates recovery points.
+    [[ -x $root$recoveryEngine && -x $root$recoveryRetry/bin/nexos-retry-recovery ]] || return 1
+    install -d -m 0755 "$root/etc/nexos-recovery" || return 1
     printf '%s\t%s\n' "$username" "$recovery_point" > "$root/etc/nexos-recovery/pending" || return 1
     chmod 0644 "$root/etc/nexos-recovery/pending" || return 1
     ln -s "$recoveryRetry/bin/nexos-retry-recovery" "$root/etc/nexos-recovery/retry" || return 1
@@ -329,8 +340,7 @@ apply_recovery_account() {
         return 3
     fi
 
-    rm -- "$root/etc/nexos-recovery/retry" "$root/etc/nexos-recovery/pending" \
-        "$root/nix/var/nix/gcroots/nexos-recovery-retry" || return 1
+    rm -- "$root/etc/nexos-recovery/retry" "$root/etc/nexos-recovery/pending" || return 1
     rmdir "$root/etc/nexos-recovery" || return 1
 }
 
