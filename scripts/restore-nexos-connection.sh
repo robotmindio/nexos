@@ -14,7 +14,7 @@ recovery_connection() {
     IFS= read -rs -p 'Backup password: ' password
     printf '\n'
     if [[ $repo == s3:* ]]; then
-        IFS= read -rs -p 'S3 access key (Enter for an existing credentials provider): ' access
+        IFS= read -rs -p 'S3 access key (Enter for anonymous access): ' access
         printf '\n'
         if [[ -n $access ]]; then
             IFS= read -rs -p 'S3 secret key: ' secret
