@@ -31,10 +31,13 @@ nexos-personal-backup save
 nexos-personal-backup show PERSONAL_ID
 nexos-personal-backup restore --yes PERSONAL_ID
 nexos-personal-backup export --repository /media/backup/nexos --id PERSONAL_ID
-nexos-personal-backup import --repository /media/backup/nexos
+nexos-personal-backup list-external --repository /media/backup/nexos
+nexos-personal-backup import --repository /media/backup/nexos --snapshot EXTERNAL_ID
 ```
 
 Restore a system point from a backup-aware generation and restart. Import adds a personal restore point to the account's history so you can review it before applying.
+
+For a configuration-only entry, an administrator can use `sudo nexos-system-backup export SYSTEM_ID` to stream a verified tar archive for manual recovery. Its contents have the same sensitivity as `/etc/nixos`. Automatic system restore covers root-owned ordinary configuration files within the capture budget. A symlink, ACL, shared-writable file or oversized tree needs separate administrator backup.
 
 ## Back up documents or server data
 
@@ -47,10 +50,10 @@ nexos-personal-backup list-data --repository /media/backup/nexos
 nexos-personal-backup restore-data --yes --repository /media/backup/nexos --snapshot DATA_ID --target ~/Recovered
 ```
 
-Data restore creates a new directory for review. For a database or other stateful service, have its administrator prepare a consistent dump in a selected directory and use the application’s recovery tools to re-import it.
+Data restore creates a new directory for review. For a database or other stateful service, prepare a consistent dump in a selected directory and use the application's recovery tools to re-import it.
 
 ## Disk use
 
-The live system and local history work on ext4. System history keeps up to 12 configuration points within 64 MiB, with the current and two earlier verified boot generations protected when available. Nix store space for those generations is additional. The personal repository keeps up to 20 points and has an 8 GiB disk budget. An unchanged personal scan reuses its previous result without writing a copy of your apps. Backups shows the stored history size.
+The live system and local history work on ext4. System history accepts a configuration tree up to 8 MiB and keeps up to 12 points within 64 MiB, with the current and two earlier verified boot generations protected when available. Nix store space for those generations is additional. The personal repository keeps up to 20 points and has an 8 GiB storage budget, with temporary staging space budgeted separately. An unchanged personal scan reuses its previous result without writing a copy of your apps. Backups shows the stored history size.
 
 Send large file backups to another disk or mounted NAS. The data backup reads selected files during its scheduled run. Restic reuses content already stored in the repository.

@@ -125,6 +125,8 @@ Run these commands in Konsole or a terminal on the NexOS machine.
 
 Run `sudo update-nexos` for an immediate check with output in your terminal. In the output, **NexOS is current** means the machine already has the published release. **NexOS activated** followed by a commit means the update succeeded. If a flavor change is waiting for a restart, boot into the selected flavor first.
 
+Open **System Settings → NexOS → Backups** to see saved configuration versions, restore a retained system generation, or move your personal setup to another installed computer. [Backups and recovery](BACKUPS.md)
+
 ### Publish a stable release
 
 From the verified release commit in the NexOS checkout, push to `stable`. Enrolled clients apply the release at their next check.
