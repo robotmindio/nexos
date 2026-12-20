@@ -6,25 +6,49 @@
   outputs = { self, nixpkgs }:
     let
       system = "x86_64-linux";
-      installer = "${nixpkgs}/nixos/modules/installer/cd-dvd";
+      installerModules = "${nixpkgs}/nixos/modules/installer/cd-dvd";
+      liveModules = edition: graphical: [
+        self.nixosModules.${edition}
+        ./profiles/live-iso.nix
+      ] ++ (if graphical then [
+        "${installerModules}/installation-cd-graphical-calamares.nix"
+        ./profiles/live-install.nix
+        ./profiles/live-plasma.nix
+      ] else [
+        "${installerModules}/installation-cd-minimal.nix"
+        ./profiles/live-install-console.nix
+      ]);
       live = edition: graphical: nixpkgs.lib.nixosSystem {
         inherit system;
-        modules = [
-          self.nixosModules.${edition}
-          ./profiles/live-iso.nix
-        ] ++ (if graphical then [
-          "${installer}/installation-cd-graphical-calamares.nix"
-          ./profiles/live-install.nix
-          ./profiles/live-plasma.nix
-        ] else [
-          "${installer}/installation-cd-minimal.nix"
-          ./profiles/live-install-console.nix
-        ]);
+        modules = liveModules edition graphical;
       };
       server = live "server" false;
       desktop = live "desktop" true;
       serverNes = live "server-nes" false;
       desktopNes = live "desktop-nes" true;
+
+      sharedInstallerMedia = { lib, ... }: {
+        nixpkgs.hostPlatform = system;
+        isoImage.volumeID = lib.mkForce "NEXOS_INSTALLER";
+      };
+      installerFlavor = edition: graphical: {
+        inheritParentConfig = false;
+        configuration.imports = liveModules edition graphical ++ [ sharedInstallerMedia ];
+      };
+      unifiedInstaller = server.extendModules {
+        modules = [
+          sharedInstallerMedia
+          ({ lib, ... }: {
+            isoImage.edition = lib.mkForce "nexos-installer";
+            boot.loader.timeout = lib.mkForce null;
+            specialisation = {
+              "01-desktop" = installerFlavor "desktop" true;
+              "02-server-nes" = installerFlavor "server-nes" false;
+              "03-desktop-nes" = installerFlavor "desktop-nes" true;
+            };
+          })
+        ];
+      };
     in
     {
       nixosModules = {
@@ -54,6 +78,7 @@
 
       nixosConfigurations = {
         nexos = server;
+        nexos-installer = unifiedInstaller;
         nexos-server = server;
         nexos-desktop = desktop;
         nexos-server-nes = serverNes;
@@ -65,6 +90,7 @@
       };
 
       packages.${system} = rec {
+        iso-installer = unifiedInstaller.config.system.build.isoImage;
         iso-server = server.config.system.build.isoImage;
         iso-desktop = desktop.config.system.build.isoImage;
         iso-server-nes = serverNes.config.system.build.isoImage;

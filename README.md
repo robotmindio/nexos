@@ -33,7 +33,13 @@ This delivers a concrete product while preserving the wider vision. Generated vi
 
 ## Build and boot the live ISOs
 
-On an `x86_64` Linux host with Nix installed, run the build script for the flavor you want. All four use the Nixpkgs revision in [flake.lock](flake.lock).
+On an `x86_64` Linux host with Nix installed, build one USB image with all four flavors.
+
+```bash
+./build-iso.sh installer  # result-installer/iso/
+```
+
+Write the ISO to a USB drive with an image-writing tool, then boot from the drive. Select your flavor from the NexOS boot menu. The image supports both BIOS and UEFI. All four flavors use the Nixpkgs revision in [flake.lock](flake.lock).
 
 | Flavor | Includes |
 | --- | --- |
@@ -47,6 +53,8 @@ Both desktop flavors use **Breeze Dark** by default on the live desktop and in d
 Both desktop flavors disable Plasma animations by default. Mice and touchpads default to natural scrolling and a pointer speed of `0.4` on the libinput scale of −1 to 1. Both Nes flavors default to US Dvorak with Caps Lock mapped to Control. Existing per-device, user and machine settings take precedence over the flavor defaults.
 
 Firefox on both desktop flavors ships with sponsored suggestions disabled and uBlock Origin installed. Users can manage the extension in Firefox's Add-ons Manager.
+
+To build an image for just one flavor, pass its name to the build script.
 
 ```bash
 ./build-iso.sh server       # result-server/iso/
@@ -70,7 +78,7 @@ In Plasma, right-click a local AppImage in Dolphin and choose **Run AppImage**. 
 
 ## Install an edition to disk
 
-Boot the ISO for the edition you want and connect to the internet. Both guided installers check that the selected flavor is available on NexOS `stable` and enable automatic updates after installation. Use the manual installation recipe to try a locally built flavor before it reaches stable.
+Select your flavor in the USB boot menu and connect to the internet once the live system starts. Both guided installers check that the selected flavor is available on NexOS `stable` and enable automatic updates after installation. Use the manual installation recipe to try a locally built flavor before it reaches stable.
 
 - **Desktop and Desktop Nes Flavor** — Choose **Install NexOS** on the live desktop. The graphical wizard guides you through language, keyboard, time zone, account, and disk setup. Select **Erase disk** for an installation that uses the entire selected disk. Review the summary before confirming.
 - **Server and Server Nes Flavor** — Run `sudo install-nexos` from the live console. The assistant asks for a disk, a username, a computer name, and a password. It shows the exact disk path to confirm before erasing. It supports internal disks of at least 16 GiB and chooses the bootloader for BIOS or UEFI automatically. Use `nmtui` first if you need to connect to Wi‑Fi.
