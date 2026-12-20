@@ -289,7 +289,8 @@ install_recovery_system() {
 apply_recovery_account() {
     local root=$1 username=$2 mount_target='/mnt/nexos-recovery-source'
     local restore_args=()
-    if [[ $recovery_offline == yes ]] && jq -e '.packages | length > 0' "$work/point.json" > /dev/null; then
+    if [[ $recovery_offline == yes ]] &&
+        jq -e 'any(.packages[]; .source != null and .attribute != null)' "$work/point.json" > /dev/null; then
         restore_args+=(--without-apps)
     fi
     local connection="$work/connection.json"
