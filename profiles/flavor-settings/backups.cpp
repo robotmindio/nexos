@@ -249,12 +249,12 @@ void BackupSettings::finished(int code, QProcess::ExitStatus status)
         const auto paths = detail.value(QStringLiteral("paths"));
         if (error.isEmpty() && paths.isArray()) {
             selectedPaths = stringList(paths.toArray());
+            const auto changes = detail.value(QStringLiteral("changedPaths"));
+            comparison = changes.isArray() && !detail.value(QStringLiteral("baseline")).toBool(true);
+            if (comparison) {
+                selectedChanges = stringList(changes.toArray());
+            }
             if (!system) {
-                const auto changes = detail.value(QStringLiteral("changedPaths"));
-                comparison = changes.isArray() && !detail.value(QStringLiteral("baseline")).toBool(true);
-                if (comparison) {
-                    selectedChanges = stringList(changes.toArray());
-                }
                 selectedFlavor = detail.value(QStringLiteral("flavor")).toString();
                 const auto packages = detail.value(QStringLiteral("packages")).toArray();
                 for (const auto &value : packages) {
