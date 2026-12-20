@@ -80,6 +80,7 @@ in
   isoImage.storeContents = with pkgs; [
     config.boot.kernelPackages.kernel.modules
     stdenv
+    pkgsStatic.stdenv
     file.dev
     libxml2.dev
     libxslt.bin
