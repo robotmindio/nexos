@@ -82,7 +82,7 @@ in
     stdenv
     pkgsStatic.stdenv
     file.dev
-    getconf
+    kmod.dev
     libxml2.dev
     libxslt.bin
     libxslt.dev
@@ -91,30 +91,14 @@ in
     makeWrapper
     installShellFiles
     ninja
-    sound-theme-freedesktop
+    nukeReferences
+    shellcheck
     strace
     strace.man
     texinfo
-    texinfoInteractive
     updateAutotoolsGnuConfigScriptsHook
     xz.dev
     zstd.dev
-  ]
-  # Installed profiles link Info documentation that is omitted on the live media.
-  ++ map (lib.getOutput "info") [
-    bashInteractive
-    coreutils-full
-    diffutils
-    e2fsprogs
-    findutils
-    gawk
-    gnugrep
-    gnused
-    gnutar
-    gzip
-    nano
-    time
-    which
   ];
 
   environment.systemPackages = [
