@@ -268,7 +268,8 @@ void RecoverySettings::restore(bool onlyFiles)
         if (onlyFiles) {
             arguments.append(QStringLiteral("--only-files"));
         }
-        arguments.append(point.value(QStringLiteral("id")).toString());
+        restoreTarget = point.value(QStringLiteral("id")).toString();
+        arguments.append(restoreTarget);
         runHistory(Command::Restore, QStringLiteral("restore"), arguments);
     }
 }
@@ -405,8 +406,9 @@ void RecoverySettings::finished(int code, QProcess::ExitStatus status)
             setFeedback(tr("Could not read the selected backup. Open it again to retry."), true);
         }
         break;
-    case Command::Restore:
-        if (success && result.value(QStringLiteral("id")).toString() == point.value(QStringLiteral("id")).toString()) {
+    case Command::Restore: {
+        const auto expected = std::exchange(restoreTarget, QString());
+        if (success && result.value(QStringLiteral("id")).toString() == expected) {
             recoveredData = result.value(QStringLiteral("dataPath")).toString();
             setFeedback(filesOnlyRestore ? tr("Selected files recovered.")
                                          : tr("Backup restored. Sign out and back in if apps still show the previous settings."));
@@ -414,6 +416,7 @@ void RecoverySettings::finished(int code, QProcess::ExitStatus status)
             setFeedback(tr("The restore could not finish. Review the backup before trying again."), true);
         }
         break;
+    }
     case Command::Idle:
         return;
     }

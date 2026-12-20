@@ -130,6 +130,14 @@ KCM.SimpleKCM {
                 controller: page.recovery
             }
 
+            Controls.Label {
+                Layout.fillWidth: true
+                visible: page.recovery.recoveredPath.length > 0
+                text: qsTr("Recovered files · %1").arg(page.recovery.recoveredPath)
+                textFormat: Text.PlainText
+                wrapMode: Text.WrapAnywhere
+            }
+
             Kirigami.Separator {
                 Layout.fillWidth: true
             }

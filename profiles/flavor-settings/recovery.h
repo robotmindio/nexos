@@ -85,6 +85,7 @@ private:
     QVariantMap point;
     QString feedback;
     QString recoveredData;
+    QString restoreTarget;
     bool statusAvailable = false;
     bool savedConnection = false;
     bool browsing = false;
