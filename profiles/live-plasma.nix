@@ -15,6 +15,17 @@ let
     icon = "calamares";
     categories = [ "System" ];
   };
+  startRecovery = pkgs.writeShellScript "start-nexos-recovery" ''
+    exec ${lib.getExe pkgs.kdePackages.konsole} --hold -e \
+      /run/wrappers/bin/sudo /run/current-system/sw/bin/restore-nexos
+  '';
+  recoveryItem = pkgs.makeDesktopItem {
+    name = "restore-nexos";
+    desktopName = "Restore NexOS";
+    exec = "${startRecovery}";
+    icon = "document-revert";
+    categories = [ "System" ];
+  };
 in
 {
   services.displayManager.autoLogin = {
@@ -52,12 +63,15 @@ in
     })
   ];
 
-  environment.systemPackages = [ desktopItem ];
+  environment.systemPackages = [ desktopItem recoveryItem ];
   system.activationScripts.nexosInstallerDesktop.text = ''
     install -d -o nixos -g users /home/nixos/Desktop
     install -m 0755 -o nixos -g users \
       ${desktopItem}/share/applications/install-nexos.desktop \
       /home/nixos/Desktop/install-nexos.desktop
+    install -m 0755 -o nixos -g users \
+      ${recoveryItem}/share/applications/restore-nexos.desktop \
+      /home/nixos/Desktop/restore-nexos.desktop
   '';
 
   environment.etc."xdg/kwalletrc".text = ''

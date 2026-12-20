@@ -9,6 +9,7 @@
       runtimeInputs = with pkgs; [ dosfstools e2fsprogs jq openssl util-linux ];
       text = ''
         edition=${lib.escapeShellArg config.nexos.flavorName}
+        recovery_selected=no
       '' + builtins.readFile ../scripts/install-console.sh;
     })
   ];

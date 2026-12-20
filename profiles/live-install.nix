@@ -1,4 +1,4 @@
-{ config, pkgs, ... }:
+{ config, lib, pkgs, ... }:
 
 let
   edition = {
@@ -6,6 +6,39 @@ let
     desktop = "plasma";
   }.${config.nexos.flavor} or config.nexos.flavor;
   release = "github:robotmindio/nexos/stable";
+  recovery = pkgs.callPackage ./recovery-package.nix { };
+  recoveryEngine = lib.getExe' recovery "nexos-recovery";
+  connection = builtins.readFile ../scripts/restore-nexos-connection.sh;
+  retryRecovery = pkgs.writeShellApplication {
+    name = "nexos-retry-recovery";
+    runtimeInputs = with pkgs; [ coreutils jq ];
+    text = ''
+      recoveryEngine=${recoveryEngine}
+    '' + connection + builtins.readFile ../scripts/restore-nexos-retry.sh;
+  };
+  restoreNexos = pkgs.writeShellApplication {
+    name = "restore-nexos";
+    runtimeInputs = with pkgs; [
+      config.nix.package
+      coreutils
+      dosfstools
+      e2fsprogs
+      findutils
+      gitMinimal
+      glibc.bin
+      gnugrep
+      jq
+      openssl
+      util-linux
+    ];
+    text = ''
+      recoveryEngine=${recoveryEngine}
+      recoveryRetry=${retryRecovery}
+      recoveryTimeZones=${pkgs.tzdata}/share/zoneinfo
+      recoveryLocales=${pkgs.glibcLocales}/lib/locale/locale-archive
+      recoveryKeyMaps=${pkgs.kbd}/share/keymaps
+    '' + connection + builtins.readFile ../scripts/restore-nexos.sh + builtins.readFile ../scripts/install-console.sh;
+  };
   installedFlake = pkgs.writeText "nexos-install-flake.nix" ''
     {
       inputs.nexos.url = "${release}";
@@ -29,6 +62,7 @@ in
   nix.settings.experimental-features = [ "nix-command" "flakes" ];
 
   environment.systemPackages = [
+    restoreNexos
     (pkgs.writeShellApplication {
       name = "nexos-check-release";
       text = ''
@@ -47,4 +81,8 @@ in
       '';
     })
   ];
+
+  services.getty.helpLine = lib.mkAfter ''
+    Run sudo restore-nexos to install from a recovery point.
+  '';
 }

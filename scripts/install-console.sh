@@ -24,7 +24,11 @@ available_disks() {
                 all(.mountpoints[]?; . == null)))]'
 }
 
-printf '\nInstall %s\n\n' "$edition"
+if [[ ${recovery_selected:-} == yes ]]; then
+    printf '\nInstall and restore %s\n\n' "$edition"
+else
+    printf '\nInstall %s\n\n' "$edition"
+fi
 disks=$(available_disks)
 mapfile -t disk_paths < <(jq -r '.[].path' <<< "$disks")
 (( ${#disk_paths[@]} > 0 )) ||
@@ -85,9 +89,11 @@ if [[ $answer != "ERASE $disk" ]]; then
     exit 0
 fi
 
-printf '\nChecking access to the NexOS stable release…\n'
-nexos-check-release ||
-    fail 'Could not find this flavor on NexOS stable. Check your connection and the release.'
+if [[ ${recovery_selected:-} != yes ]]; then
+    printf '\nChecking access to the NexOS stable release…\n'
+    nexos-check-release ||
+        fail 'Could not find this flavor on NexOS stable. Check your connection and the release.'
+fi
 
 root=$(mktemp -d /mnt/nexos.XXXXXXXX)
 cleanup() {
@@ -97,6 +103,9 @@ cleanup() {
         umount -R "$root" || result=1
     fi
     rmdir "$root" || result=1
+    if [[ ${recovery_selected:-} == yes ]]; then
+        cleanup_recovery || result=1
+    fi
     if (( result != 0 )); then
         printf 'Installation failed. Review the command output above.\n' >&2
     fi
@@ -172,11 +181,38 @@ $boot_config
 EOF
 
 printf '\nInstalling %s…\n' "$edition"
-nexos-install-system "$root"
+if [[ ${recovery_selected:-} == yes ]]; then
+    install_recovery_system "$root"
+else
+    nexos-install-system "$root"
+fi
 printf '%s:%s\n' "$username" "$password_hash" |
     nixos-enter --root "$root" --command '/nix/var/nix/profiles/system/sw/bin/chpasswd -e'
 unset password_hash
+
+recovery_pending=no
+if [[ ${recovery_selected:-} == yes ]]; then
+    printf '\nRestoring the selected point for %s…\n' "$username"
+    if ! apply_recovery_account "$root" "$username"; then
+        recovery_pending=yes
+        if [[ -x $root/etc/nexos-recovery/retry ]]; then
+            printf 'NexOS is installed. To retry recovery after boot, sign in as %s and run /etc/nexos-recovery/retry.\n' "$username" >&2
+        else
+            printf 'NexOS is installed. Recovery did not finish. Save your point ID %s and reconnect the repository after boot.\n' "$recovery_point" >&2
+        fi
+    fi
+fi
 umount -R "$root"
 rmdir "$root"
+if [[ ${recovery_selected:-} == yes ]]; then
+    cleanup_recovery
+fi
 trap - EXIT
+if [[ $recovery_pending == yes ]]; then
+    exit 2
+fi
+if [[ ${recovery_selected:-} == yes ]]; then
+    printf '\nRecovery complete. Reboot and remove the installation media.\n'
+    exit 0
+fi
 printf '\nInstallation complete. Reboot and remove the installation media.\n'
