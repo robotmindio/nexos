@@ -506,12 +506,14 @@ def validate_manifest(value):
                     or not supported_value(entry[1], entry[2])):
                 raise BackupError("Unsupported preference in personal backup.")
     assets = {}
+    destinations = {}
     for group, asset in value["wallpapers"].items():
         checksum, size = validate_asset(asset)
         if (not WALLPAPER_GROUP.fullmatch(group) or size > MAX_WALLPAPER
                 or asset.get("format") not in ("png", "jpg", "webp", "gif", "bmp", "avif")):
             raise BackupError("Unsupported wallpaper in personal backup.")
         assets[checksum] = size
+        destinations["wallpaper", checksum, asset["format"]] = size
     if not isinstance(value.get("apps"), list) or len(value["apps"]) > 256:
         raise BackupError("Invalid AppImage list.")
     for app in value["apps"]:
@@ -520,8 +522,11 @@ def validate_manifest(value):
         if (not line_value(filename, 200) or filename in ("", ".", "..") or "/" in filename
                 or not line_value(app.get("name"), 300) or not app["name"]):
             raise BackupError("Invalid AppImage launcher metadata.")
+        if checksum in assets and assets[checksum] != size:
+            raise BackupError("Conflicting sizes for a personal backup asset.")
         assets[checksum] = size
-    if sum(assets.values()) > MAX_CAPTURE:
+        destinations["appimage", checksum, filename, app["name"]] = size
+    if sum(destinations.values()) > MAX_CAPTURE:
         raise BackupError("Personal assets exceed the history capacity.")
     if not isinstance(value.get("packages"), list) or len(value["packages"]) > 512:
         raise BackupError("Invalid Nix package list.")
@@ -695,6 +700,16 @@ def materialize(repo, snapshot, stage):
 
 
 def write_managed_asset(stage, descriptor, target, mode=0o600):
+    try:
+        with regular_file(target) as existing:
+            if (os.fstat(existing.fileno()).st_size == descriptor["size"]
+                    and hashlib.file_digest(existing, "sha256").hexdigest() == descriptor["sha256"]):
+                return
+    except FileNotFoundError:
+        pass
+    with directory(target.parent, create=True):
+        require_space(target.parent, descriptor["size"])
+
     def copy(output):
         with (stage / "payload/blobs" / descriptor["sha256"]).open("rb") as source:
             shutil.copyfileobj(source, output, MIB)
@@ -733,7 +748,8 @@ def apply_settings(manifest, stage):
     old_launchers = list(launcher_records())
     restored = set()
     for app in manifest["apps"]:
-        target = data_home() / "nexos/appimages" / app["sha256"] / app["filename"]
+        label = hashlib.sha256(app["name"].encode()).hexdigest()
+        target = data_home() / "nexos/appimages" / app["sha256"] / label / app["filename"]
         write_managed_asset(stage, app, target, 0o700)
         target_bytes = os.fsencode(target)
         app_id = hashlib.sha256(target_bytes).hexdigest()

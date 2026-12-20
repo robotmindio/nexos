@@ -105,7 +105,7 @@ class PersonalBackupTests(unittest.TestCase):
         target = self.run_backup("import", "--repository", str(self.repo), home=fresh, password=PASSWORD + "\n")["id"]
         self.assertFalse((fresh / ".config").exists())
         self.run_backup("restore", "--yes", target, home=fresh)
-        new_app = next((fresh / ".local/share/nexos/appimages").glob("*/*.AppImage"))
+        new_app = next((fresh / ".local/share/nexos/appimages").rglob("*.AppImage"))
         new_launcher = next((fresh / ".local/share/applications").glob("nexos-appimage-*.desktop"))
         self.assertEqual(new_app.read_bytes(), APPIMAGE)
         self.assertIn(base64.urlsafe_b64encode(os.fsencode(new_app)).decode(), new_launcher.read_text())
