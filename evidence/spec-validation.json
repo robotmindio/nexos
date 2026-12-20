@@ -2,7 +2,7 @@
   "schema_version": "0.1.0",
   "validation_kind": "specification",
   "qualifies_runtime": false,
-  "recorded_at": "2026-12-20T02:30:22.722840Z",
+  "recorded_at": "2026-12-20T03:11:53.972369Z",
   "result": "passed",
   "checks": [
     {
@@ -24,7 +24,7 @@
     },
     {
       "name": "local_markdown_links",
-      "count": 183
+      "count": 181
     }
   ],
   "problems": [],
@@ -44,7 +44,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "c83312d47b1606dfde217119506675cde0df0553f10b897441f9e79312858356"
+      "sha256": "8e3301c35cbb1165992f7f2928635d5b2fd765ef0b8a04b4c13168eff630b757"
     },
     {
       "path": "audits/REVIEW-2026-11-24.es.md",
