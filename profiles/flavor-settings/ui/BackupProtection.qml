@@ -145,7 +145,7 @@ KCM.SimpleKCM {
             Kirigami.Heading {
                 Layout.fillWidth: true
                 level: 3
-                text: page.recovery.configured ? qsTr("What’s protected") : qsTr("What a backup includes")
+                text: page.recovery.configured ? qsTr("Backup coverage") : qsTr("What a backup includes")
             }
 
             Controls.Label {
@@ -157,7 +157,7 @@ KCM.SimpleKCM {
             Controls.Label {
                 Layout.fillWidth: true
                 text: page.recovery.protectedPaths.length > 0
-                    ? qsTr("Selected files · %1").arg(page.recovery.protectedPaths.join(", "))
+                    ? qsTr("Files selected for backup · %1").arg(page.recovery.protectedPaths.join(", "))
                     : qsTr("Add files and folders when you set up protection.")
                 textFormat: Text.PlainText
                 wrapMode: Text.WrapAnywhere
