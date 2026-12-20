@@ -9,159 +9,240 @@ KCM.SimpleKCM {
 
     title: qsTr("Backups")
     readonly property bool working: kcm.busy || kcm.updates.busy || kcm.backups.busy
+    readonly property bool hasHistory: kcm.backups.entries.length > 0
+
+    function openBackup(id, system) {
+        kcm.backups.preview(id, system)
+        kcm.push("BackupDetails.qml")
+    }
 
     Component.onCompleted: kcm.backups.refresh()
 
+    Connections {
+        target: kcm.backups
+
+        function onImported(id) {
+            if (page.visible) {
+                page.openBackup(id, false)
+            }
+        }
+    }
+
     ColumnLayout {
-        spacing: Kirigami.Units.largeSpacing
-
-        Flow {
+        ColumnLayout {
             Layout.fillWidth: true
-            spacing: Kirigami.Units.smallSpacing
+            Layout.margins: Kirigami.Units.largeSpacing
+            spacing: Kirigami.Units.largeSpacing
 
-            Controls.Button {
-                id: backupNow
-                text: qsTr("Back up now")
-                icon.name: "document-save"
-                enabled: !page.working
-                onClicked: backupTypes.open()
-
-                Controls.Menu {
-                    id: backupTypes
-                    y: backupNow.height
-
-                    Controls.MenuItem {
-                        text: qsTr("System configuration")
-                        enabled: kcm.backups.pendingPhase.length === 0
-                        onTriggered: kcm.backups.save(true)
-                    }
-
-                    Controls.MenuItem {
-                        text: qsTr("Personal settings")
-                        onTriggered: kcm.backups.save(false)
-                    }
-                }
-            }
-
-            Controls.Button {
-                text: qsTr("Import backup…")
-                icon.name: "document-import"
-                enabled: !page.working
-                onClicked: portable.choose(true)
-            }
-
-            Controls.Button {
-                text: qsTr("Refresh")
-                icon.name: "view-refresh"
-                enabled: !kcm.backups.busy
-                onClicked: kcm.backups.refresh()
-            }
-        }
-
-        Controls.Label {
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-            text: qsTr("Space used • System backups: %1 • Personal backups: %2")
-                .arg(kcm.backups.systemUsage).arg(kcm.backups.personalUsage)
-        }
-
-        BackupFeedback {
-            Layout.fillWidth: true
-        }
-
-        Controls.Label {
-            Layout.fillWidth: true
-            visible: text.length > 0
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-            text: {
-                switch (kcm.backups.pendingPhase) {
-                case "blocked":
-                    return qsTr("System recovery needs your attention. Preview and restore a verified system backup.")
-                case "await-boot":
-                    return qsTr("Restart to finish applying the selected system configuration.")
-                case "":
-                    return ""
-                default:
-                    return qsTr("A system update or restore is in progress.")
-                }
-            }
-        }
-
-        Controls.Label {
-            Layout.fillWidth: true
-            visible: kcm.backups.heldRelease.length > 0
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-            text: qsTr("Stable release %1 is on hold.").arg(kcm.backups.heldRelease.slice(0, 12))
-        }
-
-        Controls.Button {
-            visible: kcm.backups.heldRelease.length > 0
-            enabled: !page.working && kcm.backups.pendingPhase.length === 0
-            text: qsTr("Resume stable updates…")
-            icon.name: "view-refresh"
-            onClicked: confirmResume.open()
-        }
-
-        Kirigami.Heading {
-            level: 2
-            text: qsTr("Backup history")
-        }
-
-        Controls.Label {
-            Layout.fillWidth: true
-            visible: !kcm.backups.busy && !kcm.backups.failed && kcm.backups.entries.length === 0
-            text: qsTr("No backups to show.")
-        }
-
-        Repeater {
-            model: kcm.backups.entries
-
-            delegate: Controls.ItemDelegate {
-                id: backupRow
-
-                required property var modelData
-                readonly property string scope: modelData.system ? qsTr("System") : qsTr("Personal")
-                readonly property string summary: modelData.summary || scope
-
+            Flow {
                 Layout.fillWidth: true
-                enabled: !kcm.backups.busy
-                Accessible.name: qsTr("%1, %2, %3").arg(summary).arg(scope).arg(modelData.date)
-                onClicked: {
-                    kcm.backups.preview(modelData.id, modelData.system)
-                    kcm.push("BackupDetails.qml")
+                spacing: Kirigami.Units.smallSpacing
+
+                Controls.Button {
+                    text: qsTr("Back up settings")
+                    icon.name: "document-save"
+                    highlighted: true
+                    enabled: !page.working
+                    onClicked: kcm.backups.save(false)
                 }
 
-                contentItem: RowLayout {
-                    ColumnLayout {
+                Controls.Button {
+                    text: qsTr("Import backup…")
+                    icon.name: "document-import"
+                    enabled: !page.working
+                    onClicked: portable.choose(true)
+                }
+
+                Controls.ToolButton {
+                    id: more
+
+                    text: qsTr("More backup actions")
+                    display: Controls.AbstractButton.IconOnly
+                    icon.name: "overflow-menu"
+                    enabled: !page.working
+                    Controls.ToolTip.text: text
+                    Controls.ToolTip.visible: hovered
+                    onClicked: moreActions.open()
+
+                    Controls.Menu {
+                        id: moreActions
+                        y: more.height
+
+                        Controls.MenuItem {
+                            text: qsTr("Back up system configuration")
+                            icon.name: "computer"
+                            enabled: kcm.backups.pendingPhase.length === 0
+                            onTriggered: kcm.backups.save(true)
+                        }
+
+                        Controls.MenuItem {
+                            text: qsTr("Refresh history")
+                            icon.name: "view-refresh"
+                            onTriggered: kcm.backups.refresh()
+                        }
+                    }
+                }
+            }
+
+            BackupFeedback {
+                Layout.fillWidth: true
+            }
+
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                visible: text.length > 0
+                type: kcm.backups.pendingPhase === "blocked" ? Kirigami.MessageType.Warning : Kirigami.MessageType.Information
+                text: {
+                    switch (kcm.backups.pendingPhase) {
+                    case "blocked":
+                        return qsTr("Recovery needs attention. Choose a system backup to restore.")
+                    case "await-boot":
+                        return qsTr("Restart to apply the selected system configuration.")
+                    case "":
+                        return ""
+                    default:
+                        return qsTr("A system change is in progress.")
+                    }
+                }
+            }
+
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                visible: kcm.backups.heldRelease.length > 0
+                type: Kirigami.MessageType.Warning
+                text: qsTr("Updates are paused for release %1.").arg(kcm.backups.heldRelease.slice(0, 12))
+                actions: [
+                    Kirigami.Action {
+                        text: qsTr("Resume updates…")
+                        enabled: !page.working && kcm.backups.pendingPhase.length === 0
+                        onTriggered: confirmResume.open()
+                    }
+                ]
+            }
+
+            Kirigami.Heading {
+                Layout.fillWidth: true
+                Layout.topMargin: Kirigami.Units.smallSpacing
+                visible: page.hasHistory
+                level: 2
+                text: qsTr("Backup history")
+                wrapMode: Text.Wrap
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
+
+                Repeater {
+                    model: kcm.backups.entries
+
+                    delegate: ColumnLayout {
+                        id: row
+
+                        required property int index
+                        required property var modelData
+                        readonly property bool startsDay: index === 0 || modelData.day !== kcm.backups.entries[index - 1]?.day
+                        readonly property string title: modelData.system ? qsTr("System configuration") : qsTr("Personal settings and apps")
+
                         Layout.fillWidth: true
-                        spacing: Kirigami.Units.smallSpacing
+                        spacing: 0
 
                         Controls.Label {
                             Layout.fillWidth: true
-                            text: backupRow.summary
-                            color: Kirigami.Theme.textColor
+                            Layout.topMargin: row.index === 0 ? 0 : Kirigami.Units.largeSpacing
+                            Layout.bottomMargin: Kirigami.Units.smallSpacing
+                            visible: row.startsDay
+                            font.weight: Font.Medium
+                            text: row.modelData.dayLabel
                             textFormat: Text.PlainText
-                            wrapMode: Text.Wrap
                         }
 
-                        Controls.Label {
+                        Kirigami.Separator {
                             Layout.fillWidth: true
-                            text: qsTr("%1 • %2").arg(backupRow.scope).arg(backupRow.modelData.date)
-                            color: Kirigami.Theme.textColor
-                            textFormat: Text.PlainText
-                            wrapMode: Text.Wrap
                         }
-                    }
 
-                    Kirigami.Icon {
-                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
-                        Layout.preferredHeight: Layout.preferredWidth
-                        source: "go-next"
+                        Controls.ItemDelegate {
+                            Layout.fillWidth: true
+                            enabled: !page.working
+                            padding: Kirigami.Units.smallSpacing * 2
+                            Accessible.name: qsTr("%1, %2").arg(row.title).arg(row.modelData.date)
+                            onClicked: page.openBackup(row.modelData.id, row.modelData.system)
+
+                            contentItem: RowLayout {
+                                spacing: Kirigami.Units.largeSpacing
+
+                                Kirigami.Icon {
+                                    Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+                                    Layout.preferredHeight: Layout.preferredWidth
+                                    source: row.modelData.system ? "computer" : "preferences-desktop"
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: Kirigami.Units.smallSpacing / 2
+
+                                    Controls.Label {
+                                        Layout.fillWidth: true
+                                        font.weight: Font.Medium
+                                        text: row.title
+                                        textFormat: Text.PlainText
+                                        wrapMode: Text.Wrap
+                                    }
+
+                                    Controls.Label {
+                                        Layout.fillWidth: true
+                                        visible: row.modelData.system && !row.modelData.restorable
+                                        font: Kirigami.Theme.smallFont
+                                        opacity: 0.82
+                                        text: qsTr("Configuration copy")
+                                        wrapMode: Text.Wrap
+                                    }
+                                }
+
+                                Controls.Label {
+                                    text: row.modelData.clock
+                                    textFormat: Text.PlainText
+                                    font: Kirigami.Theme.smallFont
+                                    opacity: 0.82
+                                }
+
+                                Kirigami.Icon {
+                                    Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                                    Layout.preferredHeight: Layout.preferredWidth
+                                    source: LayoutMirroring.enabled ? "go-previous" : "go-next"
+                                }
+                            }
+                        }
                     }
                 }
+
+                Kirigami.Separator {
+                    Layout.fillWidth: true
+                    visible: page.hasHistory
+                }
+            }
+
+            Kirigami.PlaceholderMessage {
+                Layout.fillWidth: true
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 22
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: Kirigami.Units.gridUnit * 2
+                Layout.bottomMargin: Kirigami.Units.gridUnit * 2
+                visible: !page.hasHistory && !kcm.backups.busy && !kcm.backups.failed
+                icon.name: "document-save"
+                text: qsTr("No backups yet")
+                explanation: qsTr("Save your settings now, or import a backup from another NexOS computer.")
+            }
+
+            Controls.Label {
+                Layout.fillWidth: true
+                visible: page.hasHistory
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                font: Kirigami.Theme.smallFont
+                opacity: 0.82
+                text: qsTr("Backup storage used · System %1 · Personal %2")
+                    .arg(kcm.backups.systemUsage).arg(kcm.backups.personalUsage)
             }
         }
     }
@@ -172,17 +253,18 @@ KCM.SimpleKCM {
 
     Controls.Dialog {
         id: confirmResume
+
         anchors.centerIn: Controls.Overlay.overlay
         width: Math.min(parent.width - Kirigami.Units.gridUnit, Kirigami.Units.gridUnit * 26)
         modal: true
-        title: qsTr("Resume stable updates?")
+        title: qsTr("Resume updates?")
         standardButtons: Controls.Dialog.Ok | Controls.Dialog.Cancel
         onOpened: standardButton(Controls.Dialog.Ok).text = qsTr("Resume updates")
         onAccepted: kcm.backups.resume()
 
         contentItem: Controls.Label {
             wrapMode: Text.Wrap
-            text: qsTr("NexOS will be allowed to try the stable release again.")
+            text: qsTr("NexOS can try the held release again.")
         }
     }
 }

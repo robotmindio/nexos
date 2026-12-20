@@ -20,6 +20,7 @@ class BackupSettings : public QObject
     Q_PROPERTY(QString personalUsage READ personalUsage NOTIFY changed)
     Q_PROPERTY(QString heldRelease READ heldRelease NOTIFY changed)
     Q_PROPERTY(QString pendingPhase READ pendingPhase NOTIFY changed)
+    Q_PROPERTY(QString activity READ activity NOTIFY changed)
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(bool failed READ failed NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
@@ -40,6 +41,7 @@ public:
     QString personalUsage() const { return personalSpace; }
     QString heldRelease() const { return held; }
     QString pendingPhase() const { return pending; }
+    QString activity() const;
     QString message() const { return feedback; }
     bool failed() const { return feedbackIsError; }
     bool busy() const { return command != Command::Idle; }
@@ -55,6 +57,7 @@ public:
 
 Q_SIGNALS:
     void changed();
+    void imported(const QString &id);
 
 private:
     enum class Command { Idle, ListSystem, ListPersonal, Preview, Save, Restore, Resume, Export, Import };
@@ -84,6 +87,7 @@ private:
     QString personalSpace;
     QString held;
     QString pending;
+    QString importedId;
     QString feedback;
     bool feedbackIsError = false;
     bool restorable = false;

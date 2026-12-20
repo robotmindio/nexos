@@ -17,7 +17,7 @@ Controls.Dialog {
     anchors.centerIn: Controls.Overlay.overlay
     width: Math.min(parent.width - Kirigami.Units.gridUnit, Kirigami.Units.gridUnit * 26)
     modal: true
-    title: importing ? qsTr("Import personal backup") : qsTr("Export personal backup")
+    title: importing ? qsTr("Import backup") : qsTr("Export backup")
     standardButtons: Controls.Dialog.Ok | Controls.Dialog.Cancel
     onOpened: {
         const button = standardButton(Controls.Dialog.Ok)
@@ -37,12 +37,23 @@ Controls.Dialog {
     onClosed: password.clear()
 
     contentItem: ColumnLayout {
+        spacing: Kirigami.Units.smallSpacing
+
         Controls.Label {
             Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            text: dialog.importing
-                ? qsTr("NexOS adds the latest backup in this folder to your history so you can preview it before restoring.")
-                : qsTr("Keep this password. You need it to import the encrypted backup from this folder.")
+            text: decodeURIComponent(folderChooser.selectedFolder.toString().replace(/^file:\/\//, ""))
+            textFormat: Text.PlainText
+            wrapMode: Text.WrapAnywhere
+            maximumLineCount: 2
+            elide: Text.ElideRight
+        }
+
+        Controls.Label {
+            id: passwordLabel
+
+            Layout.topMargin: Kirigami.Units.smallSpacing
+            text: qsTr("Backup password")
+            font.weight: Font.Medium
         }
 
         Controls.TextField {
@@ -51,20 +62,33 @@ Controls.Dialog {
             Layout.fillWidth: true
             echoMode: Controls.TextField.Password
             inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
-            placeholderText: qsTr("Repository password")
-            Accessible.name: placeholderText
-            onTextEdited: dialog.standardButton(Controls.Dialog.Ok).enabled = text.length > 0
+            Accessible.name: passwordLabel.text
+            onTextChanged: {
+                const button = dialog.standardButton(Controls.Dialog.Ok)
+                if (button) {
+                    button.enabled = text.length > 0
+                }
+            }
             onAccepted: {
                 if (text.length > 0) {
                     dialog.accept()
                 }
             }
         }
+
+        Controls.Label {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: dialog.importing
+                ? qsTr("You can review the backup before applying it.")
+                : qsTr("Keep this password so you can open the encrypted backup later.")
+        }
     }
 
     FolderDialog {
         id: folderChooser
-        title: dialog.importing ? qsTr("Choose a backup repository") : qsTr("Choose a folder for the backup")
+
+        title: dialog.importing ? qsTr("Open a backup folder") : qsTr("Choose where to save the backup")
         acceptLabel: qsTr("Use this folder")
         onAccepted: dialog.open()
     }

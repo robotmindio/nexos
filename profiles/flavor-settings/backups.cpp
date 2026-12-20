@@ -6,6 +6,7 @@
 #include <QJsonObject>
 #include <QLocale>
 #include <algorithm>
+#include <utility>
 
 namespace {
 constexpr auto systemProgram = NEXOS_SYSTEM_BACKUP;
@@ -26,6 +27,7 @@ QVariantList readHistory(const QJsonArray &entries, bool system)
 {
     QVariantList history;
     const QLocale locale;
+    const auto today = QDate::currentDate();
     for (const auto &value : entries) {
         const auto object = value.toObject();
         const auto id = object.value(QStringLiteral("id")).toString();
@@ -33,17 +35,53 @@ QVariantList readHistory(const QJsonArray &entries, bool system)
             continue;
         }
         const auto created = QDateTime::fromString(object.value(QStringLiteral("createdAt")).toString(), Qt::ISODate);
+        const auto local = created.toLocalTime();
+        const auto day = local.date();
+        auto dayLabel = locale.toString(day, QLocale::ShortFormat);
+        if (!day.isValid()) {
+            dayLabel = BackupSettings::tr("Date unknown");
+        } else if (day == today) {
+            dayLabel = BackupSettings::tr("Today");
+        } else if (day == today.addDays(-1)) {
+            dayLabel = BackupSettings::tr("Yesterday");
+        }
         history.append(QVariantMap {
             {QStringLiteral("id"), id},
             {QStringLiteral("system"), system},
             {QStringLiteral("time"), created},
-            {QStringLiteral("date"), created.isValid() ? locale.toString(created.toLocalTime(), QLocale::ShortFormat)
-                                                       : BackupSettings::tr("Date unknown")},
-            {QStringLiteral("summary"), object.value(QStringLiteral("summary")).toString()},
+            {QStringLiteral("day"), day.toString(Qt::ISODate)},
+            {QStringLiteral("dayLabel"), dayLabel},
+            {QStringLiteral("clock"), locale.toString(local.time(), QLocale::ShortFormat)},
+            {QStringLiteral("date"), created.isValid() ? locale.toString(local, QLocale::ShortFormat) : dayLabel},
+            {QStringLiteral("restorable"), object.value(QStringLiteral("restorable")).toBool(true)},
         });
     }
     return history;
 }
+}
+
+QString BackupSettings::activity() const
+{
+    switch (command) {
+    case Command::ListSystem:
+    case Command::ListPersonal:
+        return tr("Reading backup history…");
+    case Command::Preview:
+        return tr("Opening backup…");
+    case Command::Save:
+        return systemCommand ? tr("Saving system configuration…") : tr("Saving personal settings…");
+    case Command::Restore:
+        return tr("Restoring backup…");
+    case Command::Resume:
+        return tr("Resuming updates…");
+    case Command::Export:
+        return tr("Exporting backup…");
+    case Command::Import:
+        return tr("Importing backup…");
+    case Command::Idle:
+        return {};
+    }
+    return {};
 }
 
 BackupSettings::BackupSettings(QObject *parent)
@@ -243,6 +281,16 @@ void BackupSettings::finished(int code, QProcess::ExitStatus status)
         if (!listErrors.isEmpty()) {
             setFeedback(listErrors.join(QLatin1Char('\n')), true);
         }
+        if (const auto id = std::exchange(importedId, QString()); !id.isEmpty()) {
+            const auto exists = std::any_of(personalHistory.cbegin(), personalHistory.cend(), [&id](const QVariant &entry) {
+                return entry.toMap().value(QStringLiteral("id")).toString() == id;
+            });
+            if (exists) {
+                Q_EMIT changed();
+                Q_EMIT imported(id);
+                return;
+            }
+        }
         break;
     case Command::Preview: {
         const auto detail = QJsonDocument::fromJson(output).object();
@@ -299,7 +347,8 @@ void BackupSettings::finished(int code, QProcess::ExitStatus status)
         break;
     case Command::Import:
         if (error.isEmpty()) {
-            setFeedback(tr("Personal backup imported. Open it in the list to preview or restore it."));
+            importedId = QJsonDocument::fromJson(output).object().value(QStringLiteral("id")).toString();
+            setFeedback(tr("Backup added to your history."));
         }
         break;
     case Command::Idle:

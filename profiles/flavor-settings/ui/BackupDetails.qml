@@ -9,124 +9,170 @@ KCM.SimpleKCM {
 
     readonly property bool system: kcm.backups.selected.system === true
     readonly property bool working: kcm.busy || kcm.updates.busy || kcm.backups.busy
+    readonly property bool hasContents: kcm.backups.paths.length > 0 || kcm.backups.packages.length > 0
+    readonly property var flavorNames: ({
+        "server": qsTr("NexOS Server"),
+        "desktop": qsTr("NexOS Desktop"),
+        "server-nes": qsTr("NexOS Server Nes Flavor"),
+        "desktop-nes": qsTr("NexOS Desktop Nes Flavor")
+    })
     title: system ? qsTr("System backup") : qsTr("Personal backup")
 
     ColumnLayout {
-        spacing: Kirigami.Units.largeSpacing
-
-        Kirigami.Heading {
+        ColumnLayout {
             Layout.fillWidth: true
-            visible: text.length > 0
-            text: kcm.backups.selected.summary || ""
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
-            level: 2
-        }
+            Layout.margins: Kirigami.Units.largeSpacing
+            spacing: Kirigami.Units.largeSpacing
 
-        Controls.Label {
-            text: kcm.backups.selected.date || ""
-            textFormat: Text.PlainText
-        }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
 
-        Controls.Label {
-            visible: kcm.backups.savedFlavor.length > 0
-            text: qsTr("Saved from flavor %1").arg(kcm.backups.savedFlavor)
-            textFormat: Text.PlainText
-        }
+                Kirigami.Heading {
+                    Layout.fillWidth: true
+                    level: 2
+                    text: kcm.backups.selected.date || ""
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                }
 
-        Flow {
-            Layout.fillWidth: true
-            spacing: Kirigami.Units.smallSpacing
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: kcm.backups.savedFlavor.length > 0
+                    text: qsTr("Saved on %1").arg(page.flavorNames[kcm.backups.savedFlavor] || kcm.backups.savedFlavor)
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                }
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+
+                Controls.Button {
+                    text: qsTr("Restore backup…")
+                    icon.name: "document-revert"
+                    highlighted: true
+                    enabled: !page.working && kcm.backups.canRestore
+                        && (!page.system || kcm.backups.pendingPhase === "" || kcm.backups.pendingPhase === "blocked")
+                    onClicked: confirmRestore.open()
+                }
+
+                Controls.Button {
+                    visible: !page.system
+                    text: qsTr("Export backup…")
+                    icon.name: "document-export"
+                    enabled: !page.working && kcm.backups.selected.id !== undefined
+                    onClicked: portable.choose(false)
+                }
+            }
+
+            BackupFeedback {
+                Layout.fillWidth: true
+            }
+
+            Kirigami.InlineMessage {
+                Layout.fillWidth: true
+                visible: !kcm.backups.busy && !kcm.backups.failed && !kcm.backups.canRestore
+                type: Kirigami.MessageType.Information
+                text: qsTr("This configuration copy has no bootable system version to restore.")
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                visible: kcm.backups.hasComparison
+                spacing: Kirigami.Units.smallSpacing
+
+                Kirigami.Heading {
+                    Layout.fillWidth: true
+                    level: 3
+                    text: qsTr("Changes since the previous backup")
+                    wrapMode: Text.Wrap
+                }
+
+                Controls.Label {
+                    Layout.fillWidth: true
+                    visible: kcm.backups.changedPaths.length === 0
+                    text: qsTr("No changes in the saved files.")
+                    wrapMode: Text.Wrap
+                }
+
+                Repeater {
+                    model: kcm.backups.changedPaths
+                    delegate: Controls.Label {
+                        required property string modelData
+
+                        Layout.fillWidth: true
+                        text: modelData
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WrapAnywhere
+                    }
+                }
+            }
 
             Controls.Button {
-                text: qsTr("Restore backup…")
-                icon.name: "document-revert"
-                enabled: !page.working && kcm.backups.canRestore
-                    && (!page.system || kcm.backups.pendingPhase === "" || kcm.backups.pendingPhase === "blocked")
-                onClicked: confirmRestore.open()
+                id: contentsToggle
+
+                visible: kcm.backups.hasComparison && page.hasContents
+                flat: true
+                checkable: true
+                text: checked ? qsTr("Hide full contents") : qsTr("View full contents")
+                icon.name: checked ? "go-up" : "go-down"
             }
 
-            Controls.Button {
-                visible: !page.system
-                text: qsTr("Export backup…")
-                icon.name: "document-export"
-                enabled: !page.working && kcm.backups.selected.id !== undefined
-                onClicked: portable.choose(false)
-            }
-        }
-
-        BackupFeedback {
-            Layout.fillWidth: true
-        }
-
-        Controls.Label {
-            visible: !kcm.backups.busy && !kcm.backups.failed && !kcm.backups.canRestore
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            text: qsTr("This backup is unavailable for restore.")
-        }
-
-        Kirigami.Heading {
-            visible: kcm.backups.hasComparison
-            level: 2
-            text: qsTr("Changes since the previous backup")
-        }
-
-        Controls.Label {
-            visible: kcm.backups.hasComparison && kcm.backups.changedPaths.length === 0
-            text: qsTr("No changes in the covered paths.")
-        }
-
-        Repeater {
-            model: kcm.backups.changedPaths
-
-            delegate: Controls.Label {
-                required property string modelData
-
+            ColumnLayout {
                 Layout.fillWidth: true
-                wrapMode: Text.WrapAnywhere
-                textFormat: Text.PlainText
-                text: modelData
-            }
-        }
+                visible: page.hasContents && (!kcm.backups.hasComparison || contentsToggle.checked)
+                spacing: Kirigami.Units.smallSpacing
 
-        Kirigami.Heading {
-            visible: kcm.backups.paths.length > 0
-            level: 2
-            text: qsTr("Paths in this backup")
-        }
+                Kirigami.Heading {
+                    Layout.fillWidth: true
+                    visible: kcm.backups.paths.length > 0
+                    level: 3
+                    text: qsTr("Included files and settings")
+                    wrapMode: Text.Wrap
+                }
 
-        Repeater {
-            model: kcm.backups.paths
+                Repeater {
+                    model: kcm.backups.paths
+                    delegate: Controls.Label {
+                        required property string modelData
 
-            delegate: Controls.Label {
-                required property string modelData
+                        Layout.fillWidth: true
+                        text: modelData
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WrapAnywhere
+                    }
+                }
 
-                Layout.fillWidth: true
-                wrapMode: Text.WrapAnywhere
-                textFormat: Text.PlainText
-                text: modelData
-            }
-        }
+                Kirigami.Heading {
+                    Layout.fillWidth: true
+                    Layout.topMargin: Kirigami.Units.smallSpacing
+                    visible: kcm.backups.packages.length > 0
+                    level: 3
+                    text: qsTr("Nix apps")
+                    wrapMode: Text.Wrap
+                }
 
-        Kirigami.Heading {
-            visible: kcm.backups.packages.length > 0
-            level: 2
-            text: qsTr("Nix apps in this backup")
-        }
+                Repeater {
+                    model: kcm.backups.packages
+                    delegate: Controls.Label {
+                        required property var modelData
 
-        Repeater {
-            model: kcm.backups.packages
+                        Layout.fillWidth: true
+                        text: modelData.source.length > 0
+                            ? qsTr("%1 · Available to install").arg(modelData.name)
+                            : qsTr("%1 · Reinstall manually").arg(modelData.name)
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
 
-            delegate: Controls.Label {
-                required property var modelData
-
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                textFormat: Text.PlainText
-                text: modelData.source.length > 0
-                    ? qsTr("%1 • Available from %2").arg(modelData.name).arg(modelData.source)
-                    : qsTr("%1 • Recorded only").arg(modelData.name)
+                        Controls.ToolTip.text: modelData.source
+                        Controls.ToolTip.visible: sourceHover.hovered && modelData.source.length > 0
+                        HoverHandler {
+                            id: sourceHover
+                        }
+                    }
+                }
             }
         }
     }
@@ -137,10 +183,11 @@ KCM.SimpleKCM {
 
     Controls.Dialog {
         id: confirmRestore
+
         anchors.centerIn: Controls.Overlay.overlay
         width: Math.min(parent.width - Kirigami.Units.gridUnit, Kirigami.Units.gridUnit * 26)
         modal: true
-        title: qsTr("Restore this backup?")
+        title: page.system ? qsTr("Restore system configuration?") : qsTr("Restore personal settings?")
         standardButtons: Controls.Dialog.Ok | Controls.Dialog.Cancel
         onOpened: {
             standardButton(Controls.Dialog.Ok).text = qsTr("Restore backup")
@@ -149,19 +196,21 @@ KCM.SimpleKCM {
         onAccepted: kcm.backups.restore(installApps.checked)
 
         contentItem: ColumnLayout {
+            spacing: Kirigami.Units.largeSpacing
+
             Controls.Label {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 text: page.system
-                    ? qsTr("This prepares the selected system configuration for the next boot. Your personal files stay in place.")
-                    : qsTr("This returns supported settings and app shortcuts to the backup date. Newer items in that scope may be removed. You may need to sign out and back in.")
+                    ? qsTr("NexOS will use the saved configuration after you restart. Your personal files stay in place.")
+                    : qsTr("NexOS will restore the saved settings and app shortcuts. This can replace newer settings or shortcuts.")
             }
 
             Controls.CheckBox {
                 id: installApps
 
                 visible: !page.system && kcm.backups.canInstallApps
-                text: qsTr("Install missing Nix apps from this backup")
+                text: qsTr("Install missing Nix apps")
             }
         }
     }

@@ -7,24 +7,17 @@ ColumnLayout {
     visible: kcm.backups.busy || kcm.backups.message.length > 0
     spacing: Kirigami.Units.smallSpacing
 
-    RowLayout {
-        visible: kcm.backups.busy
-
-        Controls.BusyIndicator {
-            running: kcm.backups.busy
-        }
-
-        Controls.Label {
-            text: qsTr("Working…")
-        }
-    }
-
     Controls.Label {
         Layout.fillWidth: true
-        visible: text.length > 0
-        text: kcm.backups.message
-        textFormat: Text.PlainText
+        visible: kcm.backups.busy
+        text: kcm.backups.activity
         wrapMode: Text.Wrap
-        color: kcm.backups.failed ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
+    }
+
+    Kirigami.InlineMessage {
+        Layout.fillWidth: true
+        visible: !kcm.backups.busy && text.length > 0
+        text: kcm.backups.message
+        type: kcm.backups.failed ? Kirigami.MessageType.Error : Kirigami.MessageType.Positive
     }
 }
