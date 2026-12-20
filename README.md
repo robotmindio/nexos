@@ -1,14 +1,10 @@
 # NexOS
 
-NexOS is a Linux workstation project for developers who hand off code changes to agents. To finish an interrupted change, you need the diff, the checks that ran, and the work still pending. Those details can be scattered across your editor, shell history, and the agent's session.
+NexOS is a desktop distribution for people moving their everyday PC to Linux. The NixOS-based preview targets 64-bit Intel and AMD PCs. You can try it on your own hardware before installing, then get automatic updates with a previous system version available to boot.
 
-The planned project workspace keeps that record with the task. The first use case is handing off a change in a branch with explicit limits on which files an agent can touch. When you come back, the workspace is designed to show the diff, the checks that ran, and where you can take over in your editor. The installable preview today is the NixOS desktop. [Workspace design](docs/PRODUCT-DESIGN.md)
+## Try the desktop
 
-## Try the desktop preview
-
-The preview gives you a Plasma workstation with a maintained NixOS configuration. The guided installer enables automatic updates from NexOS `stable`. In **System Settings → NexOS**, you can see which release is installed, see the result of the last update check, or check again. If an update fails to boot, you can choose a previous system generation at startup.
-
-Build the live image on an x86_64 Linux host with Git and Nix.
+The preview ISO is built from source on an x86_64 Linux host with Git and Nix. A prebuilt installer download is pending.
 
 ```bash
 git clone https://github.com/robotmindio/nexos.git
@@ -16,17 +12,19 @@ cd nexos
 ./build-iso.sh installer
 ```
 
-Boot the ISO from `result-installer/iso/` in [QEMU/KVM](docs/INSTALL.md#build-and-boot-the-live-isos) or write it to a USB drive and boot from it. Select **NexOS Desktop** for a live session. Open **Install NexOS** when you're ready to install. The [installation guide](docs/INSTALL.md) covers the other flavors, unattended VM setup, and updates.
+Write the ISO from `result-installer/iso/` to a USB drive and boot from it, or open it in [QEMU/KVM](docs/INSTALL.md#build-and-boot-the-live-isos). Choose **NexOS Desktop** to open a live KDE Plasma session. On the computer you plan to switch, check your network, sound, and displays. Open the files and web tools you use for work and try the Linux apps your day depends on.
 
-The guided install, reboot, and update path has been tested on x86_64 QEMU/KVM. [Test results](evidence/iso-smoke.md)
+The live desktop includes Firefox with uBlock Origin and lets you launch compatible AppImages from the file manager. When you're ready to install, open **Install NexOS** and follow the [installation guide](docs/INSTALL.md#install-an-edition-to-disk).
 
-## Feedback
+## Living with NexOS
 
-Try the preview on a repository you already work on. Tell us whether you came back to NexOS for your next task or why you returned to your usual setup. If you use a coding agent, describe the last time you had to reconstruct what it did before you could continue. [Open an issue](https://github.com/robotmindio/nexos/issues/new)
+The guided installer enables automatic updates from NexOS `stable`. Open **System Settings → NexOS** to see your installed release and the last update result, or check for updates manually. If a system update causes a boot failure, select a previous NixOS system version from the boot menu.
 
-## Contributing
+Guided installation, reboot, and updates have been tested in x86_64 QEMU/KVM. If you try NexOS, tell us which app, device, or setup step decided whether you could keep using it as your main system. [Test results](evidence/iso-smoke.md) · [Share your experience](https://github.com/robotmindio/nexos/issues/new)
 
-Start with the [contributor instructions](AGENTS.md) and the [engineering program](program/START-HERE.md). The [architecture](docs/ARCHITECTURE.md) describes how the workspace is designed to work. The [implementation state](program/state.json) tracks what has been delivered.
+## Development
+
+The [product plan](docs/VISION.md) covers planned project workspaces that retain task state and record changes so you can pick work back up after an interruption. See the [contributor instructions](AGENTS.md) and [implementation state](program/state.json) for the current engineering work.
 
 ```bash
 python3 -m pip install -r requirements-spec.txt
@@ -34,4 +32,4 @@ python3 scripts/validate_spec.py
 python3 -m unittest discover -s scripts/tests -v
 ```
 
-Licensing and distribution of built images are pending.
+Licensing terms are pending.
