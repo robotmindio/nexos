@@ -1,6 +1,7 @@
 { config, lib, pkgs, ... }:
 
 let
+  recordsBackups = config.systemd.user.services ? nexos-personal-backup;
   appimageActions = pkgs.writeShellApplication {
     name = "nexos-appimage";
     meta.mainProgram = "nexos-appimage";
@@ -8,7 +9,8 @@ let
       config.programs.appimage.package
       pkgs.kdePackages.kdialog
       pkgs.python3
-    ];
+    ] ++ lib.optional recordsBackups config.systemd.package;
+    runtimeEnv.NEXOS_APPIMAGE_BACKUPS = if recordsBackups then "1" else "0";
     text = ''
       exec python3 ${./nexos-appimage.py} "$@"
     '';

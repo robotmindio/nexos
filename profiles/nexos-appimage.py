@@ -68,6 +68,13 @@ def add_to_launcher(image):
             staged.replace(applications / f"nexos-appimage-{app_id}.desktop")
         finally:
             staged.unlink(missing_ok=True)
+    if os.environ.get("NEXOS_APPIMAGE_BACKUPS") == "1":
+        subprocess.run(
+            ["systemctl", "--user", "--no-block", "start", "nexos-personal-backup.service"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
 
 
 def main():

@@ -2,14 +2,30 @@
 
 let
   graphical = config.services.desktopManager.plasma6.enable;
+  nexosSystemBackup = pkgs.writeShellApplication {
+    name = "nexos-system-backup";
+    runtimeInputs = [ pkgs.python3 config.nix.package config.systemd.package ];
+    text = ''
+      exec python3 ${../scripts/nexos-system-backup.py} "$@"
+    '';
+  };
+  nexosPersonalBackup = pkgs.writeShellApplication {
+    name = "nexos-personal-backup";
+    runtimeInputs = [ pkgs.python3 pkgs.restic config.nix.package ];
+    text = ''
+      exec python3 ${../scripts/nexos-personal-backup.py} "$@"
+    '';
+  };
   updateNexos = pkgs.writeShellApplication {
     name = "update-nexos";
     runtimeInputs = [ config.nix.package pkgs.nixos-rebuild-ng pkgs.coreutils pkgs.diffutils pkgs.gnused pkgs.jq pkgs.util-linux ];
+    runtimeEnv.NEXOS_SYSTEM_BACKUP = lib.getExe nexosSystemBackup;
     text = builtins.readFile ../scripts/update-nexos.sh;
   };
   nexosFlavor = pkgs.writeShellApplication {
     name = "nexos-flavor";
     runtimeInputs = [ config.nix.package pkgs.nixos-rebuild-ng pkgs.coreutils pkgs.diffutils pkgs.gnused pkgs.util-linux ];
+    runtimeEnv.NEXOS_SYSTEM_BACKUP = lib.getExe nexosSystemBackup;
     text = builtins.readFile ../scripts/nexos-flavor.sh;
   };
   startUpdate = pkgs.writeShellScriptBin "nexos-check-for-updates" ''
@@ -18,7 +34,9 @@ let
     fi
     exec ${lib.getExe' config.systemd.package "systemctl"} start update-nexos.service
   '';
-  settings = pkgs.kdePackages.callPackage ./flavor-settings { inherit nexosFlavor startUpdate; };
+  settings = pkgs.kdePackages.callPackage ./flavor-settings {
+    inherit nexosFlavor startUpdate nexosSystemBackup nexosPersonalBackup;
+  };
   policy = pkgs.writeTextDir "share/polkit-1/actions/io.robotmind.nexos.flavor.policy" ''
     <?xml version="1.0" encoding="UTF-8"?>
     <policyconfig>
@@ -44,11 +62,80 @@ let
         </defaults>
         <annotate key="org.freedesktop.policykit.exec.path">${lib.getExe startUpdate}</annotate>
       </action>
+      <action id="io.robotmind.nexos.system-backup">
+        <description>Manage NexOS system backups</description>
+        <message>Administrator authentication is required to change system backups.</message>
+        <defaults>
+          <allow_any>no</allow_any>
+          <allow_inactive>no</allow_inactive>
+          <allow_active>auth_admin</allow_active>
+        </defaults>
+        <annotate key="org.freedesktop.policykit.exec.path">${lib.getExe nexosSystemBackup}</annotate>
+      </action>
     </policyconfig>
   '';
 in
 {
-  environment.systemPackages = [ updateNexos nexosFlavor ] ++ lib.optionals graphical [ settings policy startUpdate ];
+  environment.systemPackages = [
+    updateNexos
+    nexosFlavor
+    nexosSystemBackup
+    nexosPersonalBackup
+  ] ++ lib.optionals graphical [ settings policy startUpdate ];
+
+  systemd.services.nexos-system-backup = {
+    description = "Record the NexOS system configuration";
+    unitConfig.ConditionPathExists = "/etc/nixos/flake.lock";
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${lib.getExe nexosSystemBackup} scan";
+      Nice = 10;
+      IOSchedulingClass = "idle";
+    };
+  };
+  systemd.timers.nexos-system-backup = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnBootSec = "2min";
+      OnUnitInactiveSec = "15min";
+    };
+  };
+
+  systemd.user.services.nexos-personal-backup = {
+    description = "Record personal NexOS settings";
+    unitConfig.ConditionUser = "!root";
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${lib.getExe nexosPersonalBackup} scan";
+      Nice = 10;
+      IOSchedulingClass = "idle";
+    };
+  };
+  systemd.user.timers.nexos-personal-backup = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnStartupSec = "2min";
+      OnUnitInactiveSec = "10min";
+    };
+  };
+  systemd.user.services.nexos-personal-data-backup = {
+    description = "Back up selected personal files";
+    unitConfig.ConditionUser = "!root";
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${lib.getExe nexosPersonalBackup} backup-data";
+      Nice = 10;
+      IOSchedulingClass = "idle";
+    };
+  };
+  systemd.user.timers.nexos-personal-data-backup = {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "daily";
+      RandomizedDelaySec = "30min";
+      Persistent = true;
+    };
+  };
 
   systemd.services.update-nexos = {
     description = "Apply the current stable NexOS release";
