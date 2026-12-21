@@ -25,6 +25,8 @@ Both desktop flavors disable Plasma animations by default. Mice and touchpads de
 
 Firefox on both desktop flavors ships with sponsored suggestions disabled and uBlock Origin installed. Users can manage the extension in Firefox's Add-ons Manager.
 
+All four flavors use Zsh as the default login shell in live and installed sessions. A shell set for an account in the NixOS configuration takes precedence.
+
 To build an image for just one flavor, pass its name to the build script.
 
 ```bash
