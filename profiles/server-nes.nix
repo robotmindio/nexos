@@ -6,6 +6,7 @@ in
 {
   nexos.flavor = lib.mkDefault "server-nes";
   environment.systemPackages = [ pkgs.emacs-nox ];
+  services.openssh.enable = lib.mkDefault true;
   services.tailscale.enable = lib.mkDefault true;
 
   services.xserver.xkb = {

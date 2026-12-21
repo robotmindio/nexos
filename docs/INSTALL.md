@@ -16,8 +16,8 @@ Write the ISO to a USB drive with an image-writing tool, then boot from the driv
 | --- | --- |
 | NexOS Server | The headless base with Git and `appimage-run` |
 | NexOS Desktop | NexOS Server plus KDE Plasma 6, KWin Wayland and Firefox |
-| NexOS Server Nes Flavor | NexOS Server plus terminal Emacs and Tailscale |
-| NexOS Desktop Nes Flavor | NexOS Desktop plus terminal Emacs and Tailscale from Server Nes Flavor |
+| NexOS Server Nes Flavor | NexOS Server plus terminal Emacs, OpenSSH server and Tailscale |
+| NexOS Desktop Nes Flavor | NexOS Desktop plus terminal Emacs, OpenSSH server and Tailscale from Server Nes Flavor |
 
 Both desktop flavors use **Breeze Dark** by default on the live desktop and in disk installations. Theme selections made in System Settings take precedence.
 
@@ -108,6 +108,10 @@ If the new generation fails to boot, choose the previous generation from the boo
 Download the [NexOS wallpaper](../assets/wallpapers/nexos.png) and select it with **Add Image** in Plasma’s desktop wallpaper settings. To use it as the shared Desktop Nes Flavor default, set `nexos.wallpaper = ../assets/wallpapers/nexos.png;` in [the Desktop Nes profile](../profiles/desktop-nes.nix) and include the change in a release. Plasma uses the image with Breeze Dark and keeps custom wallpaper selections.
 
 Add shared Nes packages and settings in [the Server Nes profile](../profiles/server-nes.nix). Both Nes flavors use this profile.
+
+### Connect to a Nes machine over SSH
+
+Both Nes flavors start `sshd.service` at boot. Connect with `ssh your-user@machine-address` using an account on that machine. The default SSH port is TCP 22.
 
 ### Connect a Nes machine to Tailscale
 
