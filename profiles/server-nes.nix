@@ -5,8 +5,8 @@ let
   dotfiles = pkgs.fetchFromGitHub {
     owner = "robotmindio";
     repo = "nes-dotfiles";
-    rev = "1add2bc0794fe007822a53eb63dd78f06b0dd8e4";
-    hash = "sha256-TVSXi2610V7OQRXVDGlA3pywiX0diGqqDUBilUBIO7s=";
+    rev = "e9ab2aa585b213ce256555a5faf06d1808db4692";
+    hash = "sha256-liCAF3asNO5zG5v9KwPjY6ydpLTW3rr0MXq7zsDV2Ak=";
   };
   nesEmacs = pkgs.symlinkJoin {
     name = "emacs-nox-with-nes-dotfiles";

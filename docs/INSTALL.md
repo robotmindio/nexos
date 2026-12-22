@@ -119,7 +119,7 @@ Server Nes and Desktop Nes include the public [Nes dotfiles](https://github.com/
 
 The Git ignore file (`git/ignore`), SSH defaults (`ssh/config`), Leiningen profile (`lein/profiles.clj`), and Emacs user service (`systemd/emacs.service`) are available under `/etc/nexos/dotfiles` for optional use. See the [bundle setup instructions](https://github.com/robotmindio/nes-dotfiles/blob/main/README.md) to enable them for an account.
 
-The bundle also includes the shared working guide, `AGENTS.md`. For user-level guidance, copy or merge its contents into `$CODEX_HOME/AGENTS.md` (by default `~/.codex/AGENTS.md`) for Codex or into `~/.claude/CLAUDE.md` for Claude Code. In a repository, place the bundled `CLAUDE.md` next to `AGENTS.md` to import the same rules. Both files are in `/etc/nexos/dotfiles`.
+The bundle includes the shared working guide at `/etc/nexos/dotfiles/AGENTS.md`. Add or merge it into a repository's `AGENTS.md` for project guidance. For user-level guidance, merge it into `$CODEX_HOME/AGENTS.md` for Codex (by default `~/.codex/AGENTS.md`) or `~/.config/opencode/AGENTS.md` for OpenCode. [OpenCode instructions](https://opencode.ai/docs/instructions/)
 
 ### Connect to a Nes machine over SSH
 
