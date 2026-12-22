@@ -29,6 +29,8 @@ Both Nes flavors include OpenCode (`opencode`) and OpenAI Codex (`codex`). For O
 
 All four flavors use Zsh as the default login shell in live and installed sessions. A shell set for an account in the NixOS configuration takes precedence.
 
+Both Nes flavors include Bat, Delta, direnv, eza, fd, fzf, Lazygit, ripgrep, Starship and Zoxide. Desktop Nes also includes KeePassXC.
+
 To build an image for just one flavor, pass its name to the build script.
 
 ```bash
@@ -110,6 +112,14 @@ If the new generation fails to boot, choose the previous generation from the boo
 Download the [NexOS wallpaper](../assets/wallpapers/nexos.png) and select it with **Add Image** in Plasma’s desktop wallpaper settings. To use it as the shared Desktop Nes Flavor default, set `nexos.wallpaper = ../assets/wallpapers/nexos.png;` in [the Desktop Nes profile](../profiles/desktop-nes.nix) and include the change in a release. Plasma uses the image with Breeze Dark and keeps custom wallpaper selections.
 
 Add shared Nes packages and settings in [the Server Nes profile](../profiles/server-nes.nix). Both Nes flavors use this profile.
+
+### Nes dotfiles
+
+Server Nes and Desktop Nes include the public [Nes dotfiles](https://github.com/robotmindio/nes-dotfiles) in `/etc/nexos/dotfiles`. Zsh loads the shared aliases, tool integrations, and Starship fallback. Git and Emacs load the shared settings before reading each account's own configuration.
+
+The Git ignore file (`git/ignore`), SSH defaults (`ssh/config`), Leiningen profile (`lein/profiles.clj`), and Emacs user service (`systemd/emacs.service`) are available under `/etc/nexos/dotfiles` for optional use. See the [bundle setup instructions](https://github.com/robotmindio/nes-dotfiles/blob/main/README.md) to enable them for an account.
+
+The bundle also includes the shared working guide, `AGENTS.md`. For user-level guidance, copy or merge its contents into `$CODEX_HOME/AGENTS.md` (by default `~/.codex/AGENTS.md`) for Codex or into `~/.claude/CLAUDE.md` for Claude Code. In a repository, place the bundled `CLAUDE.md` next to `AGENTS.md` to import the same rules. Both files are in `/etc/nexos/dotfiles`.
 
 ### Connect to a Nes machine over SSH
 

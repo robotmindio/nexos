@@ -2,14 +2,54 @@
 
 let
   inherit (config.services.xserver) xkb;
+  dotfiles = pkgs.fetchFromGitHub {
+    owner = "robotmindio";
+    repo = "nes-dotfiles";
+    rev = "1add2bc0794fe007822a53eb63dd78f06b0dd8e4";
+    hash = "sha256-TVSXi2610V7OQRXVDGlA3pywiX0diGqqDUBilUBIO7s=";
+  };
+  nesEmacs = pkgs.symlinkJoin {
+    name = "emacs-nox-with-nes-dotfiles";
+    paths = [ pkgs.emacs-nox ];
+    nativeBuildInputs = [ pkgs.makeWrapper ];
+    postBuild = ''
+      siteLisp="$out/share/nexos/emacs-site"
+      mkdir -p "$siteLisp"
+      cat > "$siteLisp/site-start.el" <<'EOF'
+      (load "${pkgs.emacs-nox}/share/emacs/site-lisp/site-start.el" nil t)
+      (load "${dotfiles}/emacs/defaults.el" nil t)
+      EOF
+      wrapProgram "$out/bin/emacs" \
+        --run "export EMACSLOADPATH=\"$siteLisp:\''${EMACSLOADPATH-}\""
+    '';
+  };
 in
 {
   nexos.flavor = lib.mkDefault "server-nes";
+  environment.etc."nexos/dotfiles".source = dotfiles;
   environment.systemPackages = with pkgs; [
+    bat
     codex
-    emacs-nox
+    delta
+    direnv
+    eza
+    fd
+    fzf
+    lazygit
+    nesEmacs
     opencode
+    ripgrep
+    starship
+    zoxide
   ];
+  programs.zsh = {
+    interactiveShellInit = "source ${dotfiles}/zsh/init.zsh";
+    promptInit = lib.mkDefault "";
+  };
+  programs.git = {
+    enable = true;
+    config = lib.mkBefore [ { include.path = "${dotfiles}/git/config"; } ];
+  };
   services.openssh.enable = lib.mkDefault true;
   services.tailscale.enable = lib.mkDefault true;
 
