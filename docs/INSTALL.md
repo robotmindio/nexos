@@ -25,6 +25,8 @@ Both desktop flavors disable Plasma animations by default. Mice and touchpads de
 
 Firefox on both desktop flavors ships with sponsored suggestions disabled and uBlock Origin installed. Users can manage the extension in Firefox's Add-ons Manager.
 
+Both Nes flavors include Bat, Delta, direnv, eza, fd, fzf, Lazygit, ripgrep, Starship and Zoxide. Desktop Nes also includes KeePassXC.
+
 To build an image for just one flavor, pass its name to the build script.
 
 ```bash

@@ -1,10 +1,11 @@
-{ config, ... }:
+{ config, pkgs, ... }:
 
 let
   inherit (config.services.xserver) xkb;
 in
 {
   nexos.flavor = "desktop-nes";
+  environment.systemPackages = [ pkgs.keepassxc ];
 
   environment.etc."xdg/kxkbrc".text = ''
     [Layout]

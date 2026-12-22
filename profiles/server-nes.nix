@@ -5,7 +5,19 @@ let
 in
 {
   nexos.flavor = lib.mkDefault "server-nes";
-  environment.systemPackages = [ pkgs.emacs-nox ];
+  environment.systemPackages = with pkgs; [
+    bat
+    delta
+    direnv
+    emacs-nox
+    eza
+    fd
+    fzf
+    lazygit
+    ripgrep
+    starship
+    zoxide
+  ];
   services.tailscale.enable = lib.mkDefault true;
 
   services.xserver.xkb = {
