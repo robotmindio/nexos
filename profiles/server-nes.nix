@@ -5,8 +5,8 @@ let
   dotfiles = pkgs.fetchFromGitHub {
     owner = "robotmindio";
     repo = "nes-dotfiles";
-    rev = "e9ab2aa585b213ce256555a5faf06d1808db4692";
-    hash = "sha256-liCAF3asNO5zG5v9KwPjY6ydpLTW3rr0MXq7zsDV2Ak=";
+    rev = "fd7992b4ad6fe9474fda9796a870f9cb6f2a166f";
+    hash = "sha256-f48ux/GSjZT96dhSouMNy/AgwtIHw072awG2kX9t/Qg=";
   };
   nesEmacs = pkgs.symlinkJoin {
     name = "emacs-nox-with-nes-dotfiles";
@@ -27,6 +27,12 @@ in
 {
   nexos.flavor = lib.mkDefault "server-nes";
   environment.etc."nexos/dotfiles".source = dotfiles;
+  systemd.user.tmpfiles.rules = [
+    "d %h/.codex :0700 - - -"
+    "d %h/.config/opencode :0700 - - -"
+    "L %h/.codex/AGENTS.md - - - - /etc/nexos/dotfiles/AGENTS.md"
+    "L %h/.config/opencode/AGENTS.md - - - - /etc/nexos/dotfiles/AGENTS.md"
+  ];
   environment.systemPackages = with pkgs; [
     bat
     codex

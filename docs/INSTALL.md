@@ -119,7 +119,7 @@ Server Nes and Desktop Nes include the public [Nes dotfiles](https://github.com/
 
 The Git ignore file (`git/ignore`), SSH defaults (`ssh/config`), Leiningen profile (`lein/profiles.clj`), and Emacs user service (`systemd/emacs.service`) are available under `/etc/nexos/dotfiles` for optional use. See the [bundle setup instructions](https://github.com/robotmindio/nes-dotfiles/blob/main/README.md) to enable them for an account.
 
-The bundle includes the shared working guide at `/etc/nexos/dotfiles/AGENTS.md`. Add or merge it into a repository's `AGENTS.md` for project guidance. For user-level guidance, merge it into `$CODEX_HOME/AGENTS.md` for Codex (by default `~/.codex/AGENTS.md`) or `~/.config/opencode/AGENTS.md` for OpenCode. [OpenCode instructions](https://opencode.ai/docs/instructions/)
+The shared working guide is at `/etc/nexos/dotfiles/AGENTS.md`. When the user session starts, NexOS links it from the default Codex path `~/.codex/AGENTS.md` and OpenCode path `~/.config/opencode/AGENTS.md` where those files are absent. Existing account files take precedence. Accounts with custom configuration directories can link to the same shared guide from those directories. Put project-specific guidance in the repository's `AGENTS.md`. [OpenCode instructions](https://opencode.ai/docs/instructions/)
 
 ### Connect to a Nes machine over SSH
 
