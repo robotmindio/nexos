@@ -115,6 +115,8 @@ Server Nes and Desktop Nes include the public [Nes dotfiles](https://github.com/
 
 The Git ignore file (`git/ignore`), SSH defaults (`ssh/config`), Leiningen profile (`lein/profiles.clj`), and Emacs user service (`systemd/emacs.service`) are available under `/etc/nexos/dotfiles` for optional use. See the [bundle setup instructions](https://github.com/robotmindio/nes-dotfiles/blob/main/README.md) to enable them for an account.
 
+The bundle also includes the shared working guide, `AGENTS.md`. For user-level guidance, copy or merge its contents into `$CODEX_HOME/AGENTS.md` (by default `~/.codex/AGENTS.md`) for Codex or into `~/.claude/CLAUDE.md` for Claude Code. In a repository, place the bundled `CLAUDE.md` next to `AGENTS.md` to import the same rules. Both files are in `/etc/nexos/dotfiles`.
+
 ### Connect a Nes machine to Tailscale
 
 Both Nes flavors include the Tailscale command and start its service at boot. Run `sudo tailscale up` and open the link it prints to sign in and join your Tailscale network. Check the connection with `tailscale status`. [Tailscale Linux guide](https://tailscale.com/docs/install/linux)
