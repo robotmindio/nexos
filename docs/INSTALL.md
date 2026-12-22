@@ -25,7 +25,7 @@ Both desktop flavors disable Plasma animations by default. Mice and touchpads de
 
 Firefox on both desktop flavors ships with sponsored suggestions disabled and uBlock Origin installed. Users can manage the extension in Firefox's Add-ons Manager.
 
-Both Nes flavors include OpenCode (`opencode`) and OpenAI Codex (`codex`).
+Both Nes flavors include OpenCode (`opencode`) and OpenAI Codex (`codex`). For OpenCode checks in QEMU/KVM, use `-cpu host` on an AVX2-capable host. OpenCode failed with an illegal instruction under QEMU's `qemu64` model during verification.
 
 All four flavors use Zsh as the default login shell in live and installed sessions. A shell set for an account in the NixOS configuration takes precedence.
 
