@@ -109,6 +109,12 @@ Download the [NexOS wallpaper](../assets/wallpapers/nexos.png) and select it wit
 
 Add shared Nes packages and settings in [the Server Nes profile](../profiles/server-nes.nix). Both Nes flavors use this profile.
 
+### Nes dotfiles
+
+Server Nes and Desktop Nes include the public [Nes dotfiles](https://github.com/robotmindio/nes-dotfiles) in `/etc/nexos/dotfiles`. Zsh loads the shared aliases, tool integrations, and Starship fallback. Git and Emacs load the shared settings before reading each account's own configuration.
+
+The Git ignore file (`git/ignore`), SSH defaults (`ssh/config`), Leiningen profile (`lein/profiles.clj`), and Emacs user service (`systemd/emacs.service`) are available under `/etc/nexos/dotfiles` for optional use. See the [bundle setup instructions](https://github.com/robotmindio/nes-dotfiles/blob/main/README.md) to enable them for an account.
+
 ### Connect a Nes machine to Tailscale
 
 Both Nes flavors include the Tailscale command and start its service at boot. Run `sudo tailscale up` and open the link it prints to sign in and join your Tailscale network. Check the connection with `tailscale status`. [Tailscale Linux guide](https://tailscale.com/docs/install/linux)
