@@ -5,7 +5,11 @@ let
 in
 {
   nexos.flavor = lib.mkDefault "server-nes";
-  environment.systemPackages = [ pkgs.emacs-nox ];
+  environment.systemPackages = with pkgs; [
+    codex
+    emacs-nox
+    opencode
+  ];
   services.openssh.enable = lib.mkDefault true;
   services.tailscale.enable = lib.mkDefault true;
 
