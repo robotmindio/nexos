@@ -10,6 +10,7 @@ exec 9>>/run/lock/update-nexos.lock
 flock 9
 config=/etc/nixos
 backup=${NEXOS_SYSTEM_BACKUP:-}
+prepare_graphics=${NEXOS_PREPARE_GRAPHICS:-}
 state_dir=/var/lib/nexos-updates
 result=check-failed
 staged=''
@@ -44,6 +45,29 @@ trap finish EXIT
 is_stable_lock() {
     jq -e '.nodes[.nodes[.root].inputs.nexos].original |
         [.type, .owner, .repo, .ref] == ["github", "robotmindio", "nexos", "stable"]' "$1" >/dev/null
+}
+
+apply_change() {
+    local operation=$1 rebuild_action=$2 backup_status=0
+    result=apply-failed
+    "$backup" _begin "$operation" "$staged" || backup_status=$?
+    case "$backup_status" in
+        0) ;;
+        75) result=restart-required; exit 0 ;;
+        76) result=recovery-required; exit 1 ;;
+        77) result=held; exit 0 ;;
+        *) result='backup-failed'; exit "$backup_status" ;;
+    esac
+    if ! nixos-rebuild "$rebuild_action" --flake "path:$staged#nexos" --no-update-lock-file; then
+        if ! "$backup" _abort; then
+            result=recovery-required
+        fi
+        exit 1
+    fi
+    if ! "$backup" _commit; then
+        result=recovery-required
+        exit 1
+    fi
 }
 
 if ! is_stable_lock "$config/flake.lock"; then
@@ -81,6 +105,25 @@ if ! is_stable_lock "$staged/flake.lock"; then
     exit 1
 fi
 if cmp -s "$config/flake.lock" "$staged/flake.lock"; then
+    # A machine running an older updater installs this release first. Its next
+    # check can prepare the NVIDIA boot separately from live activation.
+    if [[ -n $backup && -n $prepare_graphics ]]; then
+        result='graphics-check-failed'
+        graphics=$("$prepare_graphics" "$staged")
+        case "$graphics" in
+            configured)
+                apply_change graphics boot
+                result=restart-required
+                printf 'Restart to use the selected NVIDIA graphics configuration.\n'
+                exit 0
+                ;;
+            '') ;;
+            *)
+                printf 'Unexpected result while preparing NVIDIA graphics.\n' >&2
+                exit 1
+                ;;
+        esac
+    fi
     result=current
     printf 'NexOS is current.\n'
     exit 0
@@ -88,25 +131,7 @@ fi
 
 result=apply-failed
 if [[ -n $backup ]]; then
-    backup_status=0
-    "$backup" _begin update "$staged" || backup_status=$?
-    case "$backup_status" in
-        0) ;;
-        75) result=restart-required; exit 0 ;;
-        76) result=recovery-required; exit 1 ;;
-        77) result=held; exit 0 ;;
-        *) result='backup-failed'; exit "$backup_status" ;;
-    esac
-    if ! nixos-rebuild switch --flake "path:$staged#nexos" --no-update-lock-file; then
-        if ! "$backup" _abort; then
-            result=recovery-required
-        fi
-        exit 1
-    fi
-    if ! "$backup" _commit; then
-        result=recovery-required
-        exit 1
-    fi
+    apply_change update switch
 else
     # Standalone use retains the installer-compatible lockfile transaction.
     next_lock=$(mktemp "$config/.flake.lock.XXXXXXXX")

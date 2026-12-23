@@ -63,6 +63,22 @@ Select your flavor in the USB boot menu and connect to the internet once the liv
 
 When installation is complete, reboot and remove the installation media.
 
+### NVIDIA graphics
+
+The guided Desktop and Desktop Nes installations select a driver for supported
+NVIDIA graphics before the first reboot. NexOS matches the local PCI device and
+subsystem IDs against the driver versions pinned in the release. It uses the
+current open kernel modules for supported modern GPUs and the 580-series
+proprietary modules for supported older GPUs. Recognized modern laptops with an
+integrated boot GPU use PRIME offload. Explicit graphics settings, custom flake
+layouts and hardware outside the supported combinations keep their existing
+configuration. The selected modules still use NVIDIA's proprietary userspace.
+[NVIDIA driver options in NixOS](https://wiki.nixos.org/wiki/NVIDIA)
+
+If the USB cannot reach the graphical installer, try **Options → No
+modesetting** or **Options → Disable display-manager** to diagnose the live
+boot. Driver selection runs when installing onto the disk.
+
 ### Recover this computer from an external backup
 
 On the live desktop, open **Restore NexOS**. On the console, run `sudo restore-nexos`. Connect the encrypted backup, choose the computer and date, and review the flavor and contents before selecting a destination disk. The restore wizard verifies the selected point before asking for permission to erase the disk. See [Backups and recovery](BACKUPS.md#recover-on-a-replacement-computer) for the coverage and credentials.
@@ -148,6 +164,13 @@ Run these commands in Konsole or a terminal on the NexOS machine.
 Run `sudo update-nexos` for an immediate check with output in your terminal. In the output, **NexOS is current** means the machine already has the published release. **NexOS activated** followed by a commit means the update succeeded. If a flavor change is waiting for a restart, boot into the selected flavor first.
 
 Open **System Settings → NexOS → Backups** to see saved configuration versions, restore a retained system generation, or move your personal setup to another installed computer. [Backups and recovery](BACKUPS.md)
+
+On an enrolled Desktop or Desktop Nes installation, the first update installs
+the new updater. Its next check with the same release can prepare a separate
+NVIDIA boot generation. Restart to load the selected driver. If the new
+generation has display problems, boot the previous generation and restore its
+configuration through **System Backups**. The attempted migration stays on hold
+for that release.
 
 ### Publish a stable release
 

@@ -107,9 +107,10 @@ class NvidiaGraphicsTest(unittest.TestCase):
         self.gpu("0000:00:02.0", vendor="8086", boot=1)
         self.gpu("000a:2f:0b.3", pci_class="030200")
         output = self.output(self.render())
+        self.assertIn('videoDrivers = lib.mkDefault [ "modesetting" "nvidia" ];', output)
         self.assertIn('intelBusId = lib.mkDefault "PCI:0@0:2:0";', output)
         self.assertIn('nvidiaBusId = lib.mkDefault "PCI:47@10:11:3";', output)
-        self.assertIn("offload.enable = lib.mkDefault true;", output)
+        self.assertIn("offload.enable = lib.mkOverride 900 true;", output)
         self.assertIn("offload.enableOffloadCmd = lib.mkDefault true;", output)
 
     def test_amd_laptop_uses_amdgpu_bus_id(self):
@@ -117,6 +118,7 @@ class NvidiaGraphicsTest(unittest.TestCase):
         self.gpu("0001:7f:1d.0", vendor="1002", boot=1)
         self.gpu(boot=0)
         output = self.output(self.render())
+        self.assertIn('videoDrivers = lib.mkDefault [ "amdgpu" "nvidia" ];', output)
         self.assertIn('amdgpuBusId = lib.mkDefault "PCI:127@1:29:0";', output)
         self.assertNotIn("intelBusId", output)
 

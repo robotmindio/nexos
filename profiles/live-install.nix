@@ -16,6 +16,7 @@ let
   release = "github:robotmindio/nexos/stable";
   recovery = pkgs.callPackage ./recovery-package.nix { };
   recoveryEngine = lib.getExe' recovery "nexos-recovery";
+  prepareGraphics = pkgs.callPackage ./graphics-package.nix { nix = config.nix.package; };
   connection = builtins.readFile ../scripts/restore-nexos-connection.sh;
   retryRecovery = pkgs.writeShellApplication {
     name = "nexos-retry-recovery";
@@ -116,6 +117,9 @@ in
         shift
         install -m 0644 ${installedFlake} "$root/etc/nixos/flake.nix"
         nix flake lock --log-format raw "path:$root/etc/nixos"
+        if ! ${lib.getExe prepareGraphics} "$root/etc/nixos" >/dev/null; then
+          printf 'Automatic NVIDIA setup failed. Continuing with the current graphics configuration.\n' >&2
+        fi
         exec nixos-install --root "$root" --flake "path:$root/etc/nixos#nexos" \
           --no-update-lock-file --no-root-passwd --no-channel-copy "$@"
       '';

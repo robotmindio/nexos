@@ -12,10 +12,16 @@ let
   nexosRecovery = pkgs.callPackage ./recovery-package.nix {
     nix = config.nix.package;
   };
+  prepareGraphics = pkgs.callPackage ./graphics-package.nix {
+    nix = config.nix.package;
+  };
   updateNexos = pkgs.writeShellApplication {
     name = "update-nexos";
     runtimeInputs = [ config.nix.package pkgs.nixos-rebuild-ng pkgs.coreutils pkgs.diffutils pkgs.gnused pkgs.jq pkgs.util-linux ];
-    runtimeEnv.NEXOS_SYSTEM_BACKUP = lib.getExe nexosSystemBackup;
+    runtimeEnv = {
+      NEXOS_SYSTEM_BACKUP = lib.getExe nexosSystemBackup;
+      NEXOS_PREPARE_GRAPHICS = lib.getExe prepareGraphics;
+    };
     text = builtins.readFile ../scripts/update-nexos.sh;
   };
   nexosFlavor = pkgs.writeShellApplication {

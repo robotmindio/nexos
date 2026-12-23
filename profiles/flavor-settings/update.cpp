@@ -94,10 +94,13 @@ QString UpdateSettings::result() const
         return tr("Update applied.");
     }
     if (state == QStringLiteral("restart-required")) {
-        return tr("The check was deferred until the selected flavor starts.");
+        return tr("Restart to apply the pending system configuration.");
     }
     if (state == QStringLiteral("check-failed")) {
         return tr("Could not check for updates.");
+    }
+    if (state == QStringLiteral("graphics-check-failed")) {
+        return tr("Could not check this computer for automatic NVIDIA setup.");
     }
     if (state == QStringLiteral("apply-failed")) {
         return tr("Could not apply the update.");

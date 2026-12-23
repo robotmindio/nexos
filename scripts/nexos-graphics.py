@@ -112,13 +112,17 @@ def load_catalog(path):
 
 def render_module(driver, nvidia, integrated=None):
     offload = ""
+    video_drivers = '"nvidia"'
     if integrated is not None:
         integrated_bus = INTEGRATED_VENDORS[integrated.vendor]
+        integrated_driver = "amdgpu" if integrated_bus == "amdgpu" else "modesetting"
+        video_drivers = f'"{integrated_driver}" {video_drivers}'
         offload = f"""
       prime = {{
         {integrated_bus}BusId = lib.mkDefault "{integrated.bus_id}";
         nvidiaBusId = lib.mkDefault "{nvidia.bus_id}";
-        offload.enable = lib.mkDefault true;
+        # Select offload ahead of the NVIDIA module's default policy.
+        offload.enable = lib.mkOverride 900 true;
         offload.enableOffloadCmd = lib.mkDefault true;
       }};
 """
@@ -130,7 +134,7 @@ def render_module(driver, nvidia, integrated=None):
 {{ config, lib, ... }}:
 {{
   config = lib.mkIf (builtins.elem config.nexos.flavor [ "desktop" "desktop-nes" ]) {{
-    services.xserver.videoDrivers = lib.mkDefault [ "nvidia" ];
+    services.xserver.videoDrivers = lib.mkDefault [ {video_drivers} ];
     hardware.nvidia = {{
       branch = lib.mkDefault "{driver.branch}";
       open = lib.mkDefault {module_type};
