@@ -56,6 +56,8 @@ class SystemBackupTest(unittest.TestCase):
             if (root / "flake.nix").read_text() == "server-nes":
                 return self.b
             revision = backup.source_revision(backup.read_config(root))
+            if revision == "a" * 40 and (root / "graphics.nix").is_file():
+                return self.b
             return self.generations[ord(revision[0]) - ord("a")]
         if args[0] == "--query":
             return args[-1]
@@ -92,6 +94,16 @@ class SystemBackupTest(unittest.TestCase):
         shutil.copytree(self.paths.config, directory, dirs_exist_ok=True)
         self.write_config(directory, release, flavor)
         return directory
+
+    def stage_graphics(self):
+        directory = self.stage("a", flavor="server with graphics")
+        (directory / "graphics.nix").write_text("managed graphics")
+        return directory
+
+    def queue_graphics(self):
+        self.history.begin("graphics", self.stage_graphics())
+        self.set_system(self.b, "profile")
+        self.history.commit()
 
     def finish_update(self, revision, generation, boot=True):
         self.history.begin("update", self.stage(revision))
@@ -229,6 +241,124 @@ class SystemBackupTest(unittest.TestCase):
         self.history.guard()
         self.assertTrue(self.history.read_entry(entry["id"])["bootOrder"])
         self.assertIsNone(self.history.state["pending"])
+
+    def test_graphics_commit_is_boot_only_and_keeps_the_stable_lock(self):
+        lock = (self.paths.config / "flake.lock").read_bytes()
+        staged = self.stage_graphics()
+        self.history.begin("graphics", staged)
+        selected = self.history.state["pending"]["target"]
+        with self.assertRaisesRegex(backup.BackupError, "selected boot generation"):
+            self.history.commit()
+        self.assertFalse((self.paths.config / "graphics.nix").exists())
+        self.set_system(self.b, "profile")
+        self.history.commit()
+        self.assertEqual(backup.effective_system(self.paths.current), self.a)
+        self.assertEqual((self.paths.config / "graphics.nix").read_text(), "managed graphics")
+        self.assertEqual((self.paths.config / "flake.lock").read_bytes(), lock)
+        self.assertEqual(self.history.state["pending"]["phase"], "await-boot")
+        self.assertTrue(self.history.read_entry(selected)["paired"])
+        self.assertIsNone(self.history.read_entry(selected)["bootOrder"])
+        with self.assertRaises(backup.Deferred):
+            self.history.guard()
+        self.set_system(self.b)
+        self.history.guard()
+        self.assertTrue(self.history.read_entry(selected)["bootOrder"])
+        self.assertIsNone(self.history.state["pending"])
+
+    def test_graphics_requires_exact_edits_and_a_new_regular_graphics_file(self):
+        for name in ("flake.lock", "configuration.nix"):
+            with self.subTest(name=name):
+                staged = self.stage_graphics()
+                path = staged / name
+                path.write_bytes(path.read_bytes() + b"\n" if path.exists() else b"unexpected")
+                with self.assertRaisesRegex(backup.BackupError, "expected configuration change"):
+                    self.history.begin("graphics", staged)
+        staged = self.stage_graphics()
+        (staged / "graphics.nix").unlink()
+        with self.assertRaisesRegex(backup.BackupError, "expected configuration change"):
+            self.history.begin("graphics", staged)
+        (staged / "graphics.nix").mkdir()
+        with self.assertRaisesRegex(backup.BackupError, "new graphics.nix file"):
+            self.history.begin("graphics", staged)
+        (self.paths.config / "graphics.nix").write_text("user graphics")
+        with self.assertRaisesRegex(backup.BackupError, "new graphics.nix file"):
+            self.history.begin("graphics", self.stage_graphics())
+        self.assertIsNone(self.history.state["pending"])
+
+    def test_interrupted_graphics_boot_uses_the_verified_previous_profile_and_holds_retry(self):
+        staged = self.stage_graphics()
+        self.history.begin("graphics", staged)
+        self.set_system(self.b, "profile")
+        self.history = self.open_history()
+        with patch.object(backup.History, "plan_boot", autospec=True, side_effect=self.fake_plan_boot) as plan:
+            self.history.guard()
+        plan.assert_called_once_with(self.history, self.a)
+        self.assertEqual(backup.effective_system(self.paths.profile), self.a)
+        self.assertFalse((self.paths.config / "graphics.nix").exists())
+        self.assertIsNone(self.history.state["pending"])
+        self.assertEqual(self.history.state["heldRelease"], "a" * 40)
+        with self.assertRaises(backup.Held):
+            self.history.begin("graphics", staged)
+        self.history.resume()
+        self.history.begin("graphics", staged)
+
+    def test_graphics_abort_does_not_repoint_an_unrecorded_selection_or_changed_live_system(self):
+        for change in ("profile", "current", "config"):
+            with self.subTest(change=change):
+                original = self.history.save()
+                self.history.begin("graphics", self.stage_graphics())
+                self.set_system(self.b, "profile")
+                if change == "config":
+                    (self.paths.config / "flake.nix").write_text("local edit")
+                else:
+                    self.set_system(self.c, change)
+                with patch.object(backup.History, "plan_boot") as plan:
+                    self.history.abort()
+                plan.assert_not_called()
+                self.assertEqual(self.history.state["pending"]["phase"], "blocked")
+                self.set_system(self.a)
+                self.history.restore(original["id"])
+                self.history.resume()
+
+    def test_graphics_abort_blocks_if_restoring_the_boot_entry_fails_after_setting_the_profile(self):
+        self.history.begin("graphics", self.stage_graphics())
+        self.set_system(self.b, "profile")
+
+        def fail_boot(history, generation):
+            self.fake_plan_boot(history, generation)
+            raise backup.BackupError("boot entry update failed")
+
+        with patch.object(backup.History, "plan_boot", autospec=True, side_effect=fail_boot):
+            with self.assertRaises(backup.RecoveryRequired):
+                self.history.abort()
+        self.assertEqual(backup.effective_system(self.paths.profile), self.a)
+        self.history = self.open_history()
+        self.history.abort()
+        self.assertEqual(self.history.state["pending"]["phase"], "blocked")
+        self.assertEqual(self.history.state["heldRelease"], "a" * 40)
+
+    def test_same_release_restore_holds_queued_or_booted_graphics_migration(self):
+        for boot in (False, True):
+            with self.subTest(boot=boot):
+                original = self.history.save()
+                self.queue_graphics()
+                if boot:
+                    self.set_system(self.b)
+                    self.history.guard()
+                self.history.restore(original["id"])
+                self.assertEqual(self.history.state["heldRelease"], "a" * 40)
+                self.assertFalse((self.paths.config / "graphics.nix").exists())
+                if boot:
+                    with self.assertRaises(backup.Deferred):
+                        self.history.guard()
+                    self.set_system(self.a)
+                    self.history.guard()
+                with self.assertRaises(backup.Held):
+                    self.history.begin("graphics", self.stage_graphics())
+                if not boot:
+                    self.history.resume()
+        self.finish_update("c", self.c, boot=False)
+        self.assertEqual(self.history.state["heldRelease"], "a" * 40)
 
     def test_restore_holds_paired_running_release_instead_of_unapplied_pin(self):
         original = self.history.save()
