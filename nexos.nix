@@ -25,6 +25,7 @@
 
     environment.systemPackages = [
       pkgs.git
+      pkgs.pciutils
     ];
 
     boot.zfs.forceImportRoot = false;
