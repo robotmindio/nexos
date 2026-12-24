@@ -9,8 +9,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parents[1]
 DETECTOR = SCRIPTS / "nexos-graphics.py"
 CATALOG = SCRIPTS / "nexos-nvidia-gpus.json"
-MODERN = "595.112.07"
-LEGACY = "580.178.04"
+MODERN = "620.85.02"
+LEGACY = "580.196.07"
 
 
 class NvidiaGraphicsTest(unittest.TestCase):
@@ -68,7 +68,7 @@ class NvidiaGraphicsTest(unittest.TestCase):
         self.assertEqual(self.output(self.invoke("--probe")), "yes\n")
 
     def test_single_modern_card_has_open_modesetting_and_graphical_flavor_gate(self):
-        self.gpu()
+        self.gpu(device="2e03")
         output = self.output(self.render())
         self.assertIn('builtins.elem config.nexos.flavor [ "desktop" "desktop-nes" ]', output)
         self.assertIn('services.xserver.videoDrivers = lib.mkIf (builtins.elem config.nexos.flavor [ "desktop" "desktop-nes" ]) [ "nvidia" ];', output)
@@ -96,8 +96,8 @@ class NvidiaGraphicsTest(unittest.TestCase):
         old = self.gpu(device="1180")
         self.assertEqual(self.output(self.render()), "")
         (old / "device").write_text("0x2808\n", encoding="ascii")
-        self.assertEqual(self.output(self.render(modern="595.112.13")), "")
-        self.assertEqual(self.output(self.render(legacy="580.196.11")), "")
+        self.assertEqual(self.output(self.render(modern="595.112.07")), "")
+        self.assertEqual(self.output(self.render(legacy="580.178.04")), "")
         self.assertEqual(self.output(self.render(modern="999.1")), "")
 
     def test_subsystem_specific_card_requires_both_exact_ids(self):
