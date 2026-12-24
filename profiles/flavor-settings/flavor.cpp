@@ -60,7 +60,7 @@ public:
         connect(&process, &QProcess::stateChanged, this, &FlavorSettings::busyChanged);
         connect(&process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart) {
-                setStatus(tr("Could not start the flavor switch."));
+                setStatus(tr("Could not start the flavor switch: %1").arg(process.errorString()));
                 setNeedsSave(selected != saved);
             }
         });
