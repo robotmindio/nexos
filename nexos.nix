@@ -25,10 +25,14 @@
 
     environment.systemPackages = [
       pkgs.git
+      pkgs.pciutils
     ];
 
     boot.zfs.forceImportRoot = false;
     programs.appimage.enable = true;
+    programs.zsh.enable = lib.mkDefault true;
+    # Prefer Zsh over the NixOS Bash default while allowing machine overrides.
+    users.defaultUserShell = lib.mkIf config.programs.zsh.enable (lib.mkOverride 900 pkgs.zsh);
 
     environment.etc."nexos-release".text = ''
       NAME=NexOS

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Continue Work
+Name[es]=Continuar trabajo
+GenericName=Persistent Workspaces
+GenericName[es]=Espacios de trabajo persistentes
+Comment=Return to recent documents and the work around them
+Comment[es]=Retoma tus documentos recientes y su contexto de trabajo
+Exec=nexos-workspaces-ui
+Icon=document-open-recent
+Categories=Qt;KDE;Utility;
+Keywords=workspace;resume;recent;documents;
+Keywords[es]=espacio de trabajo;retomar;recientes;documentos;
+StartupNotify=true

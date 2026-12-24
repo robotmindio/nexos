@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.16)
+project(nexos_workspaces_ui LANGUAGES CXX)
+
+include(GNUInstallDirs)
+find_package(Qt6 REQUIRED COMPONENTS Widgets)
+add_executable(nexos-workspaces-ui main.cpp)
+target_compile_features(nexos-workspaces-ui PRIVATE cxx_std_17)
+target_link_libraries(nexos-workspaces-ui PRIVATE Qt6::Widgets)
+install(TARGETS nexos-workspaces-ui RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES io.robotmind.nexos.workspaces.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)

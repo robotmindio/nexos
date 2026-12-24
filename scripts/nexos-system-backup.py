@@ -32,6 +32,11 @@ GENERATION = re.compile(r"/nix/store/[0-9a-z]{32}-nixos-system-[A-Za-z0-9_.+-]+"
 REVISION = re.compile(r"[0-9a-f]{40}")
 PUBLIC_NAMES = {"configuration.nix", "hardware-configuration.nix", "flake.nix", "flake.lock"}
 FLAVORS = {"server", "desktop", "server-nes", "desktop-nes"}
+STAGED_CHANGES = {
+    "update": {"flake.lock"},
+    "flavor": {"flake.nix"},
+    "graphics": {"flake.nix", "graphics.nix"},
+}
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 
 
@@ -458,13 +463,16 @@ class History:
         self.guard()
         tree = read_config(staged)
         revision = source_revision(tree)
-        if operation == "update" and revision and revision == self.state["heldRelease"]:
+        if operation in ("update", "graphics") and revision and revision == self.state["heldRelease"]:
             raise Held("This stable release is on hold. Use nexos-system-backup resume to retry it.")
         before = self.save()
         modified = {name for name in set(before["tree"]) | set(tree) if before["tree"].get(name) != tree.get(name)}
-        expected = "flake.lock" if operation == "update" else "flake.nix"
-        if modified != {expected}:
+        if modified != STAGED_CHANGES.get(operation):
             raise BackupError("The staged change does not match the expected configuration change.")
+        if operation == "graphics" and (
+            not revision or "graphics.nix" in before["tree"] or tree["graphics.nix"]["kind"] != "file"
+        ):
+            raise BackupError("A graphics migration requires an unchanged release lock and a new graphics.nix file.")
         generation = effective_system(self.paths.current)
         fallback = next((e for e in self.entries() if e["generation"] == generation and e["paired"]), None)
         if not generation or not fallback:
@@ -499,14 +507,32 @@ class History:
         pending = self.state["pending"]
         if not pending:
             return
-        if pending["kind"] == "update":
-            revision = self.read_entry(pending["target"])["revision"]
+        graphics = pending["kind"] == "graphics"
+        if graphics and pending["phase"] == "blocked":
+            return
+        if pending["kind"] == "update" or graphics:
+            target = self.read_entry(pending["target"])
+            revision = target["revision"]
             self.state["heldRelease"] = revision or self.state["heldRelease"]
         source = pending["sourceProfile"]
         try:
-            unchanged_config = fingerprint(read_config(self.paths.config)) == self.read_entry(pending["before"])["digest"]
+            before_digest = self.read_entry(pending["before"])["digest"]
+            unchanged_config = fingerprint(read_config(self.paths.config)) == before_digest
         except (BackupError, OSError):
             unchanged_config = False
+        if (
+            graphics and pending["phase"] == "applying" and unchanged_config
+            and effective_system(self.paths.current) == pending["sourceCurrent"]
+            and effective_system(self.paths.profile) == target["generation"] != source
+        ):
+            # If interrupted while writing the boot entry, require a verified restore.
+            pending["phase"] = "blocked"
+            self.write_state()
+            try:
+                self.plan_boot(source)
+                unchanged_config = fingerprint(read_config(self.paths.config)) == before_digest
+            except (BackupError, OSError) as error:
+                raise RecoveryRequired("Could not restore the previous boot generation. Restore a verified system backup.") from error
         if source == effective_system(self.paths.current) == effective_system(self.paths.profile) and unchanged_config:
             self.state["pending"] = None
         else:
@@ -584,12 +610,14 @@ class History:
             raise BackupError("The saved boot generation is no longer retained.")
         self.anchor("restore-fallback", profile)
         pending = self.state["pending"]
-        if pending and pending["kind"] == "update":
+        if pending and pending["kind"] in ("update", "graphics"):
             failed = self.read_entry(pending["target"])["revision"]
+            graphics = pending["kind"] == "graphics"
         else:
             running = next((entry for entry in self.entries() if entry["paired"] and entry["generation"] == current), {})
             failed = running.get("revision")
-        if failed and failed != target["revision"]:
+            graphics = "graphics.nix" in running.get("tree", {})
+        if failed and (failed != target["revision"] or (graphics and "graphics.nix" not in target["tree"])):
             self.state["heldRelease"] = failed
         self.state["pending"] = {
             "kind": "restore", "phase": "arming", "before": before["id"], "target": target["id"],
@@ -766,7 +794,7 @@ def parser():
     restore.add_argument("--yes", action="store_true", required=True)
     restore.add_argument("id")
     begin = commands.add_parser("_begin")
-    begin.add_argument("operation", choices=("update", "flavor"))
+    begin.add_argument("operation", choices=STAGED_CHANGES)
     begin.add_argument("staged", type=Path)
     return result
 

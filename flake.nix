@@ -135,6 +135,10 @@
 
       packages.${system} = rec {
         nexos-recovery = nixpkgs.legacyPackages.${system}.callPackage ./profiles/recovery-package.nix { };
+        nexos-workspaces = nixpkgs.legacyPackages.${system}.callPackage ./profiles/workspaces-runtime.nix { };
+        nexos-workspaces-ui = nixpkgs.legacyPackages.${system}.callPackage ./profiles/workspaces-ui {
+          workspacesRuntime = nexos-workspaces;
+        };
         iso-installer = unifiedInstaller.config.system.build.isoImage;
         iso-server = server.config.system.build.isoImage;
         iso-desktop = desktop.config.system.build.isoImage;

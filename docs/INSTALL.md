@@ -16,14 +16,20 @@ Write the ISO to a USB drive with an image-writing tool, then boot from the driv
 | --- | --- |
 | NexOS Server | The headless base with Git and `appimage-run` |
 | NexOS Desktop | NexOS Server plus KDE Plasma 6, KWin Wayland and Firefox |
-| NexOS Server Nes Flavor | NexOS Server plus terminal Emacs and Tailscale |
-| NexOS Desktop Nes Flavor | NexOS Desktop plus terminal Emacs and Tailscale from Server Nes Flavor |
+| NexOS Server Nes Flavor | NexOS Server plus terminal Emacs, OpenSSH server and Tailscale |
+| NexOS Desktop Nes Flavor | NexOS Desktop plus terminal Emacs, OpenSSH server and Tailscale from Server Nes Flavor |
 
 Both desktop flavors use **Breeze Dark** by default on the live desktop and in disk installations. Theme selections made in System Settings take precedence.
 
 Both desktop flavors disable Plasma animations by default. Mice and touchpads default to natural scrolling and a pointer speed of `0.4` on the libinput scale of −1 to 1. Both Nes flavors default to US Dvorak with Caps Lock mapped to Control. Existing per-device, user and machine settings take precedence over the flavor defaults.
 
 Firefox on both desktop flavors ships with sponsored suggestions disabled and uBlock Origin installed. Users can manage the extension in Firefox's Add-ons Manager.
+
+Both Nes flavors include OpenCode (`opencode`) and OpenAI Codex (`codex`). For OpenCode checks in QEMU/KVM, use `-cpu host` on an AVX2-capable host. OpenCode failed with an illegal instruction under QEMU's `qemu64` model during verification.
+
+All four flavors use Zsh as the default login shell in live and installed sessions. A shell set for an account in the NixOS configuration takes precedence.
+
+Both Nes flavors include Bat, Delta, direnv, eza, fd, fzf, Lazygit, ripgrep, Starship and Zoxide. Desktop Nes also includes KeePassXC.
 
 To build an image for just one flavor, pass its name to the build script.
 
@@ -56,6 +62,22 @@ Select your flavor in the USB boot menu and connect to the internet once the liv
 - **Server and Server Nes Flavor** — Run `sudo install-nexos` from the live console. The assistant asks for a disk, a username, a computer name, and a password. It shows the exact disk path to confirm before erasing. It supports internal disks of at least 16 GiB and chooses the bootloader for BIOS or UEFI automatically. Use `nmtui` first if you need to connect to Wi‑Fi.
 
 When installation is complete, reboot and remove the installation media.
+
+### NVIDIA graphics
+
+The guided Desktop and Desktop Nes installations select a driver for supported
+NVIDIA graphics before the first reboot. NexOS matches the local PCI device and
+subsystem IDs against the driver versions pinned in the release. It uses the
+current open kernel modules for supported modern GPUs and the 580-series
+proprietary modules for supported older GPUs. Recognized modern laptops with an
+integrated boot GPU use PRIME offload. Explicit graphics settings, custom flake
+layouts and hardware outside the supported combinations keep their existing
+configuration. The selected modules still use NVIDIA's proprietary userspace.
+[NVIDIA driver options in NixOS](https://wiki.nixos.org/wiki/NVIDIA)
+
+If the USB cannot reach the graphical installer, try **Options → No
+modesetting** or **Options → Disable display-manager** to diagnose the live
+boot. Driver selection runs when installing onto the disk.
 
 ### Recover this computer from an external backup
 
@@ -107,6 +129,18 @@ Download the [NexOS wallpaper](../assets/wallpapers/nexos.png) and select it wit
 
 Add shared Nes packages and settings in [the Server Nes profile](../profiles/server-nes.nix). Both Nes flavors use this profile.
 
+### Nes dotfiles
+
+Server Nes and Desktop Nes include the public [Nes dotfiles](https://github.com/robotmindio/nes-dotfiles) in `/etc/nexos/dotfiles`. Zsh loads the shared aliases, tool integrations, and Starship fallback. Git and Emacs load the shared settings before reading each account's own configuration.
+
+The Git ignore file (`git/ignore`), SSH defaults (`ssh/config`), Leiningen profile (`lein/profiles.clj`), and Emacs user service (`systemd/emacs.service`) are available under `/etc/nexos/dotfiles` for optional use. See the [bundle setup instructions](https://github.com/robotmindio/nes-dotfiles/blob/main/README.md) to enable them for an account.
+
+The shared working guide is at `/etc/nexos/dotfiles/AGENTS.md`. When the user session starts, NexOS links it from the default Codex path `~/.codex/AGENTS.md` and OpenCode path `~/.config/opencode/AGENTS.md` where those files are absent. Existing account files take precedence. Accounts with custom configuration directories can link to the same shared guide from those directories. Put project-specific guidance in the repository's `AGENTS.md`. [OpenCode instructions](https://opencode.ai/docs/instructions/)
+
+### Connect to a Nes machine over SSH
+
+Both Nes flavors start `sshd.service` at boot. Connect with `ssh your-user@machine-address` using an account on that machine. The default SSH port is TCP 22.
+
 ### Connect a Nes machine to Tailscale
 
 Both Nes flavors include the Tailscale command and start its service at boot. Run `sudo tailscale up` and open the link it prints to sign in and join your Tailscale network. Check the connection with `tailscale status`. [Tailscale Linux guide](https://tailscale.com/docs/install/linux)
@@ -130,6 +164,13 @@ Run these commands in Konsole or a terminal on the NexOS machine.
 Run `sudo update-nexos` for an immediate check with output in your terminal. In the output, **NexOS is current** means the machine already has the published release. **NexOS activated** followed by a commit means the update succeeded. If a flavor change is waiting for a restart, boot into the selected flavor first.
 
 Open **System Settings → NexOS → Backups** to see saved configuration versions, restore a retained system generation, or move your personal setup to another installed computer. [Backups and recovery](BACKUPS.md)
+
+On an enrolled Desktop or Desktop Nes installation, the first update installs
+the new updater. Its next check with the same release can prepare a separate
+NVIDIA boot generation. Restart to load the selected driver. If the new
+generation has display problems, boot the previous generation and restore its
+configuration through **System Backups**. The attempted migration stays on hold
+for that release.
 
 ### Publish a stable release
 

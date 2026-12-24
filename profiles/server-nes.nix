@@ -2,10 +2,61 @@
 
 let
   inherit (config.services.xserver) xkb;
+  dotfiles = pkgs.fetchFromGitHub {
+    owner = "robotmindio";
+    repo = "nes-dotfiles";
+    rev = "fd7992b4ad6fe9474fda9796a870f9cb6f2a166f";
+    hash = "sha256-f48ux/GSjZT96dhSouMNy/AgwtIHw072awG2kX9t/Qg=";
+  };
+  nesEmacs = pkgs.symlinkJoin {
+    name = "emacs-nox-with-nes-dotfiles";
+    paths = [ pkgs.emacs-nox ];
+    nativeBuildInputs = [ pkgs.makeWrapper ];
+    postBuild = ''
+      siteLisp="$out/share/nexos/emacs-site"
+      mkdir -p "$siteLisp"
+      cat > "$siteLisp/site-start.el" <<'EOF'
+      (load "${pkgs.emacs-nox}/share/emacs/site-lisp/site-start.el" nil t)
+      (load "${dotfiles}/emacs/defaults.el" nil t)
+      EOF
+      wrapProgram "$out/bin/emacs" \
+        --run "export EMACSLOADPATH=\"$siteLisp:\''${EMACSLOADPATH-}\""
+    '';
+  };
 in
 {
   nexos.flavor = lib.mkDefault "server-nes";
-  environment.systemPackages = [ pkgs.emacs-nox ];
+  environment.etc."nexos/dotfiles".source = dotfiles;
+  systemd.user.tmpfiles.rules = [
+    "d %h/.codex :0700 - - -"
+    "d %h/.config/opencode :0700 - - -"
+    "L %h/.codex/AGENTS.md - - - - /etc/nexos/dotfiles/AGENTS.md"
+    "L %h/.config/opencode/AGENTS.md - - - - /etc/nexos/dotfiles/AGENTS.md"
+  ];
+  environment.systemPackages = with pkgs; [
+    bat
+    codex
+    delta
+    direnv
+    eza
+    fd
+    fzf
+    lazygit
+    nesEmacs
+    opencode
+    ripgrep
+    starship
+    zoxide
+  ];
+  programs.zsh = {
+    interactiveShellInit = "source ${dotfiles}/zsh/init.zsh";
+    promptInit = lib.mkDefault "";
+  };
+  programs.git = {
+    enable = true;
+    config = lib.mkBefore [ { include.path = "${dotfiles}/git/config"; } ];
+  };
+  services.openssh.enable = lib.mkDefault true;
   services.tailscale.enable = lib.mkDefault true;
 
   services.xserver.xkb = {

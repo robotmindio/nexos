@@ -1,5 +1,18 @@
 # Live ISO smoke test
 
+## NEX-015 — OpenCode and Codex on clean Nes installations
+
+Built both standalone Nes ISOs from `81f67ab9ba63af749f0af328033e7c7841555eca` with pinned Nixpkgs `0dc498bfe49baeb18b0f9891e800b53bb2603193`. Tested on December 22, 2026 in BIOS-mode x86_64 QEMU 8.2.2 with KVM, `-cpu host` on an AMD Ryzen 7 5800H, two vCPUs, networking disabled, and 2 GiB RAM for Server Nes or 3 GiB for Desktop Nes.
+
+For each ISO, booted its live system and used `nixos-install --system` with the corresponding installed system closure embedded in the media. The installer wrote each system to a separate blank 24 GiB QCOW2 disk on VirtIO. Each disk then booted through GRUB on AHCI with the ISO detached and the installed ext4 root mounted by label. A serial shell on the disposable guest verified the running system closure and `/etc/nexos-release`, then ran `command -v` and `--version` for both programs as an unprivileged user. Both commands resolved under `/run/current-system/sw/bin` and exited zero on each edition.
+
+| Flavor | ISO bytes | ISO SHA-256 | OpenCode | Codex |
+| --- | ---: | --- | --- | --- |
+| Server Nes | 2,504,294,400 | `7e2c6d2f2d9db35e2649690db4eab8157311130e162b1d37a6688911236ffc15` | `1.19.3` | `0.146.0` |
+| Desktop Nes | 4,912,717,824 | `2c3c079464277e88df9cbfb078780c62982b7400223b4778ba621adf7e2eef9c` | `1.19.3` | `0.146.0` |
+
+On a separate boot of the same Server Nes installation with the generic QEMU CPU (`qemu64`), OpenCode exited 132 and Codex exited zero. The successful runs exposed AVX2, AVX, SSE4.2 and POPCNT. Nix evaluation also confirmed the two packages are scoped to the Nes flavors. The specification validator passed and the Python suite reported 62 cases with five skips.
+
 ## Unified installer USB
 
 Verified the unified installer output of `6af00b82af7805e88fe0de41315c5e3505e61f04` with pinned Nixpkgs `0dc498bfe49baeb18b0f9891e800b53bb2603193`. The 4,382,429,184-byte ISO has SHA-256 `46f9f61392d1bde8d3ab6e6fe1585ca2284ad412058be6bb2fb0e0ce070c1676`. The final revision evaluated to the exact built output. `xorriso` reported hybrid MBR and GPT partition records, BIOS and UEFI boot entries, and one Nix store SquashFS. The BIOS and UEFI menus both offered all four flavors.

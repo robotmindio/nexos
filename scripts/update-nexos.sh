@@ -10,12 +10,11 @@ exec 9>>/run/lock/update-nexos.lock
 flock 9
 config=/etc/nixos
 backup=${NEXOS_SYSTEM_BACKUP:-}
+prepare_graphics=${NEXOS_PREPARE_GRAPHICS:-}
 state_dir=/var/lib/nexos-updates
 result=check-failed
 staged=''
 next_lock=''
-graphics_probe=''
-graphics_migrated=no
 
 record_result() (
     trap - EXIT
@@ -39,9 +38,6 @@ finish() {
     if [[ -n $next_lock ]]; then
         rm -f -- "$next_lock"
     fi
-    if [[ -n $graphics_probe ]]; then
-        rm -f -- "$graphics_probe"
-    fi
     exit "$code"
 }
 trap finish EXIT
@@ -49,6 +45,29 @@ trap finish EXIT
 is_stable_lock() {
     jq -e '.nodes[.nodes[.root].inputs.nexos].original |
         [.type, .owner, .repo, .ref] == ["github", "robotmindio", "nexos", "stable"]' "$1" >/dev/null
+}
+
+apply_change() {
+    local operation=$1 rebuild_action=$2 backup_status=0
+    result=apply-failed
+    "$backup" _begin "$operation" "$staged" || backup_status=$?
+    case "$backup_status" in
+        0) ;;
+        75) result=restart-required; exit 0 ;;
+        76) result=recovery-required; exit 1 ;;
+        77) result=held; exit 0 ;;
+        *) result='backup-failed'; exit "$backup_status" ;;
+    esac
+    if ! nixos-rebuild "$rebuild_action" --flake "path:$staged#nexos" --no-update-lock-file; then
+        if ! "$backup" _abort; then
+            result=recovery-required
+        fi
+        exit 1
+    fi
+    if ! "$backup" _commit; then
+        result=recovery-required
+        exit 1
+    fi
 }
 
 if ! is_stable_lock "$config/flake.lock"; then
@@ -86,95 +105,39 @@ if ! is_stable_lock "$staged/flake.lock"; then
     exit 1
 fi
 if cmp -s "$config/flake.lock" "$staged/flake.lock"; then
+    # A machine running an older updater installs this release first. Its next
+    # check can prepare the NVIDIA boot separately from live activation.
+    if [[ -n $backup && -n $prepare_graphics ]]; then
+        result='graphics-check-failed'
+        graphics=$("$prepare_graphics" "$staged")
+        case "$graphics" in
+            configured)
+                apply_change graphics boot
+                result=restart-required
+                printf 'Restart to use the selected NVIDIA graphics configuration.\n'
+                exit 0
+                ;;
+            '') ;;
+            *)
+                printf 'Unexpected result while preparing NVIDIA graphics.\n' >&2
+                exit 1
+                ;;
+        esac
+    fi
     result=current
     printf 'NexOS is current.\n'
     exit 0
 fi
 
-prepare_graphics_candidate() {
-    local candidate_json="$staged/hardware-graphics.json"
-    graphics_probe=$(mktemp /tmp/nexos-graphics.XXXXXXXX.json)
-    detect-graphics --json "$graphics_probe"
-
-    if [[ -r "$config/hardware-graphics.json" && -r "$config/hardware-graphics.nix" ]] &&
-        jq -e '(.schema // 0) == 1' "$config/hardware-graphics.json" >/dev/null; then
-        if jq -e --slurpfile current "$graphics_probe" '
-            . as $saved |
-            $current[0] |
-            ($saved.integrated == .integrated and
-             $saved.nvidiaId == .nvidiaId and
-             $saved.nvidiaDriver == .nvidiaDriver and
-             $saved.integratedBusId == .integratedBusId and
-             $saved.nvidiaBusId == .nvidiaBusId)
-        ' "$config/hardware-graphics.json" >/dev/null; then
-            return 0
-        fi
-        printf 'Graphics hardware changed; regenerating the host graphics profile.\n'
-    else
-        printf 'No managed graphics profile found; generating one for this host.\n'
-    fi
-
-    detect-graphics --nix "$staged/hardware-graphics.nix" --json "$candidate_json"
-    if ! grep -qF './hardware-graphics.nix' "$staged/configuration.nix"; then
-        if grep -qF './hardware-configuration.nix' "$staged/configuration.nix"; then
-            sed -i 's|\./hardware-configuration\.nix|./hardware-configuration.nix ./hardware-graphics.nix|' \
-                "$staged/configuration.nix"
-            graphics_migrated=yes
-        else
-            result=graphics-profile-install-required
-            printf 'Cannot add hardware-graphics.nix to %s safely.\n' "$staged/configuration.nix" >&2
-            return 1
-        fi
-    else
-        graphics_migrated=yes
-    fi
-}
-
-prepare_graphics_candidate || exit 1
-
 result=apply-failed
 if [[ -n $backup ]]; then
-    backup_status=0
-    "$backup" _begin update "$staged" || backup_status=$?
-    case "$backup_status" in
-        0) ;;
-        75) result=restart-required; exit 0 ;;
-        76) result=recovery-required; exit 1 ;;
-        77) result=held; exit 0 ;;
-        *) result='backup-failed'; exit "$backup_status" ;;
-    esac
-    if ! nixos-rebuild switch --flake "path:$staged#nexos" --no-update-lock-file; then
-        if ! "$backup" _abort; then
-            result=recovery-required
-        fi
-        exit 1
-    fi
-    if ! "$backup" _commit; then
-        result=recovery-required
-        exit 1
-    fi
-    if [[ $graphics_migrated == yes ]]; then
-        install -m 0644 "$staged/hardware-graphics.nix" "$config/hardware-graphics.nix"
-        install -m 0644 "$staged/hardware-graphics.json" "$config/hardware-graphics.json"
-        if ! grep -qF './hardware-graphics.nix' "$config/configuration.nix"; then
-            sed -i 's|\./hardware-configuration\.nix|./hardware-configuration.nix ./hardware-graphics.nix|' \
-                "$config/configuration.nix"
-        fi
-    fi
+    apply_change update switch
 else
     # Standalone use retains the installer-compatible lockfile transaction.
     next_lock=$(mktemp "$config/.flake.lock.XXXXXXXX")
     install -m 0644 "$staged/flake.lock" "$next_lock"
     nixos-rebuild switch --flake "path:$staged#nexos" --no-update-lock-file
     mv -T -- "$next_lock" "$config/flake.lock"
-    if [[ $graphics_migrated == yes ]]; then
-        install -m 0644 "$staged/hardware-graphics.nix" "$config/hardware-graphics.nix"
-        install -m 0644 "$staged/hardware-graphics.json" "$config/hardware-graphics.json"
-        if ! grep -qF './hardware-graphics.nix' "$config/configuration.nix"; then
-            sed -i 's|\./hardware-configuration\.nix|./hardware-configuration.nix ./hardware-graphics.nix|' \
-                "$config/configuration.nix"
-        fi
-    fi
 fi
 result=updated
 jq -r '.nodes[.nodes[.root].inputs.nexos].locked.rev | "NexOS activated " + .' "$config/flake.lock"

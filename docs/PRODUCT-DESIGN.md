@@ -22,7 +22,7 @@ A task remains the same object when the user switches from chat to a table, term
 
 ## 2. Enrolling a project
 
-On first use, the user selects a directory or resource collection. The preview lists what NexOS will manage, what it will only read, and what remains outside its scope. The first operation must not recursively capture the whole home directory or import credentials.
+Baseline [workspace continuity](PERSISTENT-WORKSPACES.md) uses permitted local observations before any resource is enrolled. When the user enrolls a project for managed operations, they select a directory or resource collection. The preview lists what NexOS will manage, what it will only read, and what remains outside its scope. The first operation must not recursively capture the whole home directory or import credentials.
 
 Enrollment supports a copied or isolated managed workspace as the default for experimentation. Direct management of existing data requires an explicit description of the recovery mechanism. Imported data keeps its provenance and source relationship; importing a copy does not grant authority over the original.
 
