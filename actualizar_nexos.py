@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Actualiza paquetes, comprueba, construye y publica NexOS en stable.
+"""Actualiza y publica en stable los paquetes de los equipos con NexOS.
 
 Uso (sin argumentos):
   ./actualizar_nexos.sh
@@ -11,12 +11,11 @@ Localiza robotmindio/nexos por su remoto origin o clona explícitamente stable
 en ~/nexos. Si esa carpeta está ocupada, utiliza su carpeta privada de datos.
 Una ejecución interrumpida se reanuda automáticamente al ejecutar lo mismo.
 
-Requiere Git con acceso de escritura al repositorio, Python 3.10+, Nix con
-acceso a red y espacio para construir la ISO x86_64-linux. El origen de paquetes es
-nixos-unstable: versiones disponibles en ese catálogo, no una garantía de
-coincidencia con todos los lanzamientos upstream. Tras pasar las comprobaciones
-y el build, hace push normal del commit comprobado a stable. No cambia
-stateVersion ni activa el sistema instalado. Conserva la candidata al fallar,
+Requiere Git con acceso de escritura al repositorio, Python 3.10+ y Nix con
+acceso a red. Los paquetes provienen de nixos-unstable. Tras evaluar la candidata
+y ejecutar las pruebas, publica el commit comprobado en stable. Cada equipo
+inscrito aplica los paquetes con su actualizador habitual y conserva su
+stateVersion. Conserva la candidata al fallar,
 en una carpeta <nombre-del-repo>-updates junto al repositorio original.
 Las candidatas de otras ramas se conservan y se comienza otra desde stable.
 """
@@ -325,9 +324,8 @@ def check_nvidia(root):
     print(f"Catálogo NVIDIA alineado: {selected}", flush=True)
 
 
-def validate_and_build(root):
-    print("Validando evaluación y catálogo NVIDIA...", flush=True)
-    run(NIX + ["flake", "check", "--no-update-lock-file"], root)
+def validate_candidate(root):
+    print("Validando el catálogo NVIDIA...", flush=True)
     check_nvidia(root)
     update_manifest(root)
     if changed_paths(root):
@@ -339,8 +337,11 @@ def validate_and_build(root):
             commit.extend(["-c", "user.name=NexOS updater", "-c", "user.email=nexos-updater@localhost"])
         run(commit + ["commit", "-m", "Update NexOS package sources"], root)
     if run(["git", "status", "--porcelain"], root, capture=True):
-        raise UpdateError("La candidata no está limpia; revisa archivos nuevos antes del build.")
+        raise UpdateError("La candidata no está limpia; revisa archivos nuevos antes de comprobarla.")
     verified_commit = run(["git", "rev-parse", "HEAD"], root, capture=True)
+
+    print("Evaluando la candidata...", flush=True)
+    run(NIX + ["flake", "check", "--no-build", "--no-update-lock-file"], root)
 
     print("Ejecutando la suite existente con dependencias del mismo Nixpkgs...", flush=True)
     expression = """let
@@ -353,13 +354,11 @@ def validate_and_build(root):
     }"""
     run(NIX + ["shell", "--impure", "--no-update-lock-file", "--expr", expression, "--command",
                "python3", "-m", "unittest", "discover", "-s", "scripts/tests", "-v"], root)
-    print("Construyendo la ISO que incluye los cuatro sabores...", flush=True)
-    run(NIX + ["build", "--no-update-lock-file", "--no-link", ".#iso-installer"], root)
     if run(["git", "status", "--porcelain"], root, capture=True):
         raise UpdateError("Las comprobaciones modificaron el checkout; revisar antes de publicar.")
     if run(["git", "rev-parse", "HEAD"], root, capture=True) != verified_commit:
         raise UpdateError("El commit cambió durante las comprobaciones; hay que comprobarlo de nuevo.")
-    print("\nCandidata construida. No se ha ejecutado una prueba de arranque en VM.", flush=True)
+    print("\nCandidata validada para publicar en stable.", flush=True)
     return verified_commit
 
 
@@ -367,7 +366,7 @@ def publish_candidate(root, verified_commit):
     if (not isinstance(verified_commit, str) or not re.fullmatch(r"[0-9a-f]{40}", verified_commit)
             or git_probe(root, "rev-parse", "HEAD") != verified_commit
             or git_probe(root, "status", "--porcelain") != ""):
-        raise UpdateError("La candidata cambió después del build; debe volver a comprobarse.")
+        raise UpdateError("La candidata cambió después de las comprobaciones; hay que repetirlas.")
     urls = git_probe(root, "remote", "get-url", "--push", "--all", "origin")
     if not urls or any(not is_nexos_url(url) for url in urls.splitlines()):
         raise UpdateError("El destino de push de origin no es robotmindio/nexos.")
@@ -441,7 +440,7 @@ def main():
             state.pop("verified_commit", None)
             save_state(state_path, state)
         if state["phase"] == "checking":
-            state["verified_commit"] = validate_and_build(root)
+            state["verified_commit"] = validate_candidate(root)
             state["phase"] = "publishing"
             save_state(state_path, state)
         publish_candidate(root, state["verified_commit"])

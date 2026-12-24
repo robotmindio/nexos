@@ -113,10 +113,10 @@ class Fixture:
         self.calls, self.downloads = [], []
         self.selected = dict(VERSIONS)
         self.fail_amo = 0
-        self.fail_build = 0
+        self.fail_tests = 0
         self.fail_push = 0
         self.advance_before_push = False
-        self.built_commits = set()
+        self.tested_commits = set()
         self.metadata = {"current_version": {"version": "2.0", "file": {
             "url": XPI_URL, "hash": "sha256:" + hashlib.sha256(PAYLOAD).hexdigest(),
             "status": "public",
@@ -152,16 +152,20 @@ class Fixture:
                 return json.dumps(self.selected)
             elif "prefetch-file" in args:
                 return json.dumps({"hash": PREFETCH_HASH})
-            elif "build" in args:
+            elif "check" in args:
+                assert args[len(updater.NIX):] == ["flake", "check", "--no-build", "--no-update-lock-file"]
+                assert git(cwd, "status", "--porcelain") == ""
+            elif "shell" in args:
+                assert args[-8:] == ["--command", "python3", "-m", "unittest", "discover", "-s", "scripts/tests", "-v"]
                 assert git(cwd, "status", "--porcelain") == ""
                 assert git(cwd, "rev-parse", "HEAD") != self.main
                 check_manifest(cwd)
-                if self.fail_build:
-                    self.fail_build -= 1
+                if self.fail_tests:
+                    self.fail_tests -= 1
                     raise subprocess.CalledProcessError(1, args)
-                self.built_commits.add(git(cwd, "rev-parse", "HEAD"))
+                self.tested_commits.add(git(cwd, "rev-parse", "HEAD"))
             else:
-                assert "check" in args or "shell" in args, args
+                raise AssertionError(f"Unexpected Nix command in the package update: {args}")
             return "" if capture else None
         assert args[0] == "git", args
         if args[:2] == ["git", "ls-remote"]:
@@ -180,7 +184,7 @@ class Fixture:
             commit = git(cwd, "rev-parse", "HEAD")
             assert args == ["git", "push", "--no-follow-tags", "origin", commit + ":refs/heads/stable"], args
             assert git(cwd, "status", "--porcelain") == ""
-            assert commit in self.built_commits
+            assert commit in self.tested_commits
             assert self.state["phase"] == "publishing"
             assert self.state["verified_commit"] == commit
             assert self.state["target_branch"] == "stable"
@@ -410,9 +414,9 @@ class PackageUpdaterTests(unittest.TestCase):
         self.assertFalse(any(args[:2] == ["git", "push"] for args, _ in partial.calls))
         self.assertEqual(git(partial.remote, "rev-parse", "stable"), partial.stable)
 
-    def test_failed_build_never_publishes(self):
-        fixture = Fixture(self.temp, "build-failure")
-        fixture.fail_build = 1
+    def test_failed_tests_prevent_publication(self):
+        fixture = Fixture(self.temp, "test-failure")
+        fixture.fail_tests = 1
         self.assertTrue(fixture.invoke(1).exists())
         self.assertEqual(fixture.state["phase"], "checking")
         self.assertFalse(any(args[:2] == ["git", "push"] for args, _ in fixture.calls))
@@ -433,7 +437,7 @@ class PackageUpdaterTests(unittest.TestCase):
                 self.assertEqual(fixture.invoke(0), candidate)
                 new_calls = fixture.calls[start:]
                 if changed:
-                    self.assertTrue(any(args[0] == "nix" and "build" in args for args, _ in new_calls))
+                    self.assertTrue(any(args[0] == "nix" and "shell" in args for args, _ in new_calls))
                     self.assertNotEqual(fixture.state["verified_commit"], verified)
                 else:
                     self.assertFalse(any(args[0] == "nix" for args, _ in new_calls))
