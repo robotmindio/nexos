@@ -71,12 +71,19 @@ class NvidiaGraphicsTest(unittest.TestCase):
         self.gpu()
         output = self.output(self.render())
         self.assertIn('builtins.elem config.nexos.flavor [ "desktop" "desktop-nes" ]', output)
-        self.assertIn('services.xserver.videoDrivers = lib.mkDefault [ "nvidia" ];', output)
+        self.assertIn('services.xserver.videoDrivers = lib.mkIf (builtins.elem config.nexos.flavor [ "desktop" "desktop-nes" ]) [ "nvidia" ];', output)
         self.assertIn('branch = lib.mkDefault "stable";', output)
         self.assertIn("open = lib.mkDefault true;", output)
         self.assertIn("modesetting.enable = lib.mkDefault true;", output)
         self.assertIn('allowUnfreePackages = [ "nvidia-x11" "nvidia-settings" ];', output)
         self.assertNotIn("prime", output)
+
+    def test_supported_card_also_emits_a_headless_server_profile(self):
+        self.gpu()
+        output = self.output(self.render())
+        self.assertIn('builtins.elem config.nexos.flavor [ "desktop" "desktop-nes" "server-nes" ]', output)
+        self.assertIn('services.xserver.videoDrivers = lib.mkIf (builtins.elem config.nexos.flavor [ "desktop" "desktop-nes" ])', output)
+        self.assertIn('hardware.nvidia = {', output)
 
     def test_single_legacy_card_has_proprietary_modules(self):
         self.gpu(device="1b80")
@@ -107,7 +114,7 @@ class NvidiaGraphicsTest(unittest.TestCase):
         self.gpu("0000:00:02.0", vendor="8086", boot=1)
         self.gpu("000a:2f:0b.3", pci_class="030200")
         output = self.output(self.render())
-        self.assertIn('videoDrivers = lib.mkDefault [ "modesetting" "nvidia" ];', output)
+        self.assertIn('videoDrivers = lib.mkIf (builtins.elem config.nexos.flavor [ "desktop" "desktop-nes" ]) [ "modesetting" "nvidia" ];', output)
         self.assertIn('intelBusId = lib.mkDefault "PCI:0@0:2:0";', output)
         self.assertIn('nvidiaBusId = lib.mkDefault "PCI:47@10:11:3";', output)
         self.assertIn("offload.enable = lib.mkOverride 900 true;", output)
@@ -118,7 +125,7 @@ class NvidiaGraphicsTest(unittest.TestCase):
         self.gpu("0001:7f:1d.0", vendor="1002", boot=1)
         self.gpu(boot=0)
         output = self.output(self.render())
-        self.assertIn('videoDrivers = lib.mkDefault [ "amdgpu" "nvidia" ];', output)
+        self.assertIn('videoDrivers = lib.mkIf (builtins.elem config.nexos.flavor [ "desktop" "desktop-nes" ]) [ "amdgpu" "nvidia" ];', output)
         self.assertIn('amdgpuBusId = lib.mkDefault "PCI:127@1:29:0";', output)
         self.assertNotIn("intelBusId", output)
 
