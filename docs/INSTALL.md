@@ -172,6 +172,38 @@ generation has display problems, boot the previous generation and restore its
 configuration through **System Backups**. The attempted migration stays on hold
 for that release.
 
+### Update release packages
+
+Maintainers can update the package sources from a repository checkout on Linux:
+
+```bash
+./actualizar_nexos.sh
+```
+
+The command takes no arguments. It requires Nix, network access, space for an
+x86_64-linux ISO build and GitHub credentials with permission to push to this
+repository. The launcher provides Python and Git from the checkout's locked
+Nixpkgs input, so those tools do not need to be installed globally.
+
+The updater fetches `origin/stable` and prepares a separate worktree, preserving
+the original checkout and its local edits. It refreshes all flake inputs, uses
+`nixos-unstable` as the Nixpkgs source, and updates the uBlock Origin and bundled
+Nes dotfiles pins where configured. These are the versions available from those
+sources; individual upstream projects may have newer releases. The NexOS Git
+release branch remains `stable`, and `system.stateVersion` stays unchanged.
+
+It checks flake evaluation, the NVIDIA catalog when present, the existing test
+suite and the installer ISO build. Only the checked commit is pushed to `stable`,
+without force. This does not run a VM boot test or activate the build on the
+maintainer's machine. Enrolled clients receive a published update at their next
+normal check.
+
+If a step fails, the candidate is retained. After correcting the reported
+problem, run the same command to resume. An NVIDIA catalog mismatch requires
+updating the supported PCI IDs from the corresponding driver sources; changing
+only the catalog version labels is insufficient. A rejected push retains the
+built candidate; a remote-history conflict must be resolved before retrying.
+
 ### Publish a stable release
 
 From the verified release commit in the NexOS checkout, push to `stable`. Enrolled clients apply the release at their next check.
