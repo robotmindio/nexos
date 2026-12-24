@@ -49,7 +49,26 @@ in
     zoxide
   ];
   programs.zsh = {
-    interactiveShellInit = "source ${dotfiles}/zsh/init.zsh";
+    interactiveShellInit = ''
+      source ${dotfiles}/zsh/init.zsh
+
+      autoload -Uz up-line-or-beginning-search down-line-or-beginning-search
+      zle -N up-line-or-beginning-search
+      zle -N down-line-or-beginning-search
+
+      # Cover normal cursor keys and the terminal-specific keys from zinputrc.
+      for _nes_keymap in emacs viins; do
+        bindkey -M "$_nes_keymap" '\e[A' up-line-or-beginning-search
+        bindkey -M "$_nes_keymap" '\e[B' down-line-or-beginning-search
+        if [[ -n "''${key[Up]}" ]]; then
+          bindkey -M "$_nes_keymap" "''${key[Up]}" up-line-or-beginning-search
+        fi
+        if [[ -n "''${key[Down]}" ]]; then
+          bindkey -M "$_nes_keymap" "''${key[Down]}" down-line-or-beginning-search
+        fi
+      done
+      unset _nes_keymap
+    '';
     promptInit = lib.mkDefault "";
   };
   programs.git = {

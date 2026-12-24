@@ -133,6 +133,8 @@ Add shared Nes packages and settings in [the Server Nes profile](../profiles/ser
 
 Server Nes and Desktop Nes include the public [Nes dotfiles](https://github.com/robotmindio/nes-dotfiles) in `/etc/nexos/dotfiles`. Zsh loads the shared aliases, tool integrations, and Starship fallback. Git and Emacs load the shared settings before reading each account's own configuration.
 
+In Zsh, type the beginning of a command and press ↑ or ↓ to move through matching history entries. With an empty prompt, the arrows browse the full history. Key bindings in your `~/.zshrc` take precedence.
+
 The Git ignore file (`git/ignore`), SSH defaults (`ssh/config`), Leiningen profile (`lein/profiles.clj`), and Emacs user service (`systemd/emacs.service`) are available under `/etc/nexos/dotfiles` for optional use. See the [bundle setup instructions](https://github.com/robotmindio/nes-dotfiles/blob/main/README.md) to enable them for an account.
 
 The shared working guide is at `/etc/nexos/dotfiles/AGENTS.md`. When the user session starts, NexOS links it from the default Codex path `~/.codex/AGENTS.md` and OpenCode path `~/.config/opencode/AGENTS.md` where those files are absent. Existing account files take precedence. Accounts with custom configuration directories can link to the same shared guide from those directories. Put project-specific guidance in the repository's `AGENTS.md`. [OpenCode instructions](https://opencode.ai/docs/instructions/)
