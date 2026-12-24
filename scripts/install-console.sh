@@ -27,7 +27,7 @@ available_disks() {
 write_host_configuration() {
     cat > "$1/configuration.nix" <<EOF
 {
-  imports = [ ./hardware-configuration.nix ];
+  imports = [ ./hardware-configuration.nix ./hardware-graphics.nix ];
 $boot_config
 ${filesystem_config:-}
   networking.hostName = "$hostname";
@@ -203,6 +203,8 @@ udevadm settle
 
 if [[ ${recovery_offline:-no} != yes ]]; then
     nixos-generate-config --root "$root"
+    detect-graphics --nix "$root/etc/nixos/hardware-graphics.nix" \
+        --json "$root/etc/nixos/hardware-graphics.json"
     write_host_configuration "$root/etc/nixos"
 fi
 

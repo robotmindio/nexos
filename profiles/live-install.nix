@@ -24,6 +24,11 @@ let
       recoveryEngine=${recoveryEngine}
     '' + connection + builtins.readFile ../scripts/restore-nexos-retry.sh;
   };
+  detectGraphics = pkgs.writeShellApplication {
+    name = "detect-graphics";
+    runtimeInputs = with pkgs; [ coreutils gnugrep gnused jq pciutils ];
+    text = builtins.readFile ../scripts/detect-graphics.sh;
+  };
   restoreNexos = pkgs.writeShellApplication {
     name = "restore-nexos";
     runtimeInputs = with pkgs; [
@@ -38,6 +43,8 @@ let
       jq
       openssl
       util-linux
+      pciutils
+      detectGraphics
     ];
     text = ''
       recoveryEngine=${recoveryEngine}
