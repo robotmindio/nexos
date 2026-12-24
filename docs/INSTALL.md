@@ -149,7 +149,7 @@ Both Nes flavors include the Tailscale command and start its service at boot. Ru
 
 Systems installed by either guided installer or the unattended VM launcher track the NexOS `stable` channel. The updater checks for a published release and applies it using the machine’s selected flavor. The timer schedules a check five minutes after boot plus hourly checks, with a randomized delay of up to ten minutes. The updater records the release in `/etc/nixos/flake.lock` after the new generation activates successfully.
 
-On a managed desktop, open **System Settings → NexOS** to see the installed release, last check, result and any restart prompt. **Check now** runs the same updater as the automatic timer.
+On a managed desktop, open **System Settings → NexOS** to see the installed release, current activity, time in the current phase, total elapsed time, and any restart prompt. The last completed check and result are displayed separately from a running check. Failed checks include the phase, exit code and a short explanation. **Check now** runs the same updater as the automatic timer; terminal-started updates also appear in the panel.
 
 Run these commands in Konsole or a terminal on the NexOS machine.
 
@@ -162,6 +162,10 @@ Run these commands in Konsole or a terminal on the NexOS machine.
 | Watch update output live | `sudo journalctl -fu update-nexos.service` |
 
 Run `sudo update-nexos` for an immediate check with output in your terminal. In the output, **NexOS is current** means the machine already has the published release. **NexOS activated** followed by a commit means the update succeeded. If a flavor change is waiting for a restart, boot into the selected flavor first.
+
+The command announces each phase and repeats its activity with elapsed time every ten seconds while a command is running. If another update, backup or flavor change holds the shared lock, it reports the wait before blocking; a lock-holder PID is included when available. The wait has no arbitrary timeout because another operation may still be applying system changes. Nix download and build output remains visible in the terminal or service journal. The panel refreshes activity every two seconds and uses an indeterminate progress bar, since Nix does not provide a reliable overall percentage.
+
+These progress details require the updated updater and Settings panel. An already-running older updater keeps its previous output behavior until it finishes; an older service without progress metadata is identified as running without detailed progress. Reopen System Settings after installing this release to load the new panel.
 
 Open **System Settings → NexOS → Backups** to see saved configuration versions, restore a retained system generation, or move your personal setup to another installed computer. [Backups and recovery](BACKUPS.md)
 

@@ -127,6 +127,7 @@ printf 'configured\n'
             "/run/lock/update-nexos.lock": self.root / "lock",
             "config=/etc/nixos": f"config={self.config}",
             "/var/lib/nexos-updates": self.root / "status",
+            "/run/nexos-updates": self.root / "progress",
             "/etc/.nexos-update.XXXXXXXX": self.root / ".nexos-update.XXXXXXXX",
             "/nix/var/nix/profiles/system/etc/nexos-release": self.root / "boot-flavor",
             "/etc/nexos-release": self.root / "flavor",
