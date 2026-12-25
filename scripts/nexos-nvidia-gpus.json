@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "modern": {
-    "version": "595.112.07",
+    "version": "620.85.02",
     "selection": "Current Linux x86_64 IDs also listed in Compatible GPUs for the exact open kernel module release.",
     "sources": [
-      "https://download.nvidia.com/XFree86/Linux-x86_64/595.112.07/README/supportedchips.html#Current",
-      "https://github.com/NVIDIA/open-gpu-kernel-modules/blob/595.112.07/README.md#compatible-gpus"
+      "https://download.nvidia.com/XFree86/Linux-x86_64/620.85.02/README/supportedchips.html#Current",
+      "https://github.com/NVIDIA/open-gpu-kernel-modules/blob/620.85.02/README.md#compatible-gpus"
     ],
     "pci_ids": [
       "1e02",
@@ -764,6 +764,7 @@
       "2941:10de:20d5",
       "2941:10de:21c9",
       "2941:10de:21ca",
+      "2941:10de:22c4",
       "29bb:10de:207c",
       "2b85",
       "2b87",
@@ -789,8 +790,13 @@
       "2bb9:10de:2091",
       "2bb9:10de:2092",
       "2bb9:10de:2279",
+      "2bbd:1028:23ae",
+      "2bbd:103c:23ae",
+      "2bbd:10de:23ae",
+      "2bbd:17aa:23ae",
       "2c02",
       "2c05",
+      "2c09",
       "2c18",
       "2c19",
       "2c31:1028:2051",
@@ -830,24 +836,29 @@
       "2db9",
       "2dd8",
       "2df9",
+      "2e03",
+      "2e06",
       "2e12:10de:21ec",
+      "2e13",
       "2f04",
       "2f06",
       "2f18",
       "2f38",
       "2f58",
+      "3041:10de:221a",
       "3182:10de:20e6",
+      "31c2:10de:20e5",
       "31c2:10de:21f1",
       "31c3:10de:22f8",
       "31c3:10de:23ab"
     ]
   },
   "legacy": {
-    "version": "580.178.04",
-    "selection": "Current Linux x86_64 IDs also listed under legacy 580.xx in the 595.112.07 supported chips appendix.",
+    "version": "580.196.07",
+    "selection": "Current Linux x86_64 IDs also listed under legacy 580.xx in the 620.85.02 supported chips appendix.",
     "sources": [
-      "https://download.nvidia.com/XFree86/Linux-x86_64/580.178.04/README/supportedchips.html#Current",
-      "https://download.nvidia.com/XFree86/Linux-x86_64/595.112.07/README/supportedchips.html#legacy_580.xx"
+      "https://download.nvidia.com/XFree86/Linux-x86_64/580.196.07/README/supportedchips.html#Current",
+      "https://download.nvidia.com/XFree86/Linux-x86_64/620.85.02/README/supportedchips.html#legacy_580.xx"
     ],
     "pci_ids": [
       "1340",

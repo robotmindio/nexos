@@ -1,7 +1,7 @@
 {
   description = "NexOS live images and installable flavors";
 
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
   outputs = { self, nixpkgs }:
     let
@@ -131,6 +131,34 @@
         nexos-plasma = desktop;
         nexos-personal-server = serverNes;
         nexos-personal-workstation = desktopNes;
+      };
+
+      # Check installed compositions: Calamares enables pkexec on live media
+      # and would otherwise hide a missing desktop authorization dependency.
+      checks.${system} = (import ./tests/first-shell.nix { inherit self nixpkgs system; }) // {
+        installed-flavor-authorization =
+          let
+            verify = edition:
+              let
+                config = (installedSystem edition false).config;
+                graphical = config.services.desktopManager.plasma6.enable;
+                wrapper = config.security.wrappers.pkexec or { };
+              in nixpkgs.lib.assertMsg (
+                if graphical then
+                  config.security.polkit.enable
+                  && config.security.polkit.enablePkexecWrapper
+                  && (wrapper.enable or false)
+                  && (wrapper.setuid or false)
+                  && (wrapper.owner or "") == "root"
+                  && (wrapper.group or "") == "root"
+                  && toString config.security.wrapperDir == "/run/wrappers/bin"
+                else !config.security.polkit.enablePkexecWrapper
+              ) "Invalid pkexec authorization configuration for installed NexOS ${edition}.";
+          in
+          assert nixpkgs.lib.all verify [ "server" "desktop" "server-nes" "desktop-nes" ];
+          nixpkgs.legacyPackages.${system}.runCommand "nexos-installed-flavor-authorization" { } ''
+            touch "$out"
+          '';
       };
 
       packages.${system} = rec {

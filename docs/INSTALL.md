@@ -27,7 +27,7 @@ Firefox on both desktop flavors ships with sponsored suggestions disabled and uB
 
 Both Nes flavors include OpenCode (`opencode`) and OpenAI Codex (`codex`). For OpenCode checks in QEMU/KVM, use `-cpu host` on an AVX2-capable host. OpenCode failed with an illegal instruction under QEMU's `qemu64` model during verification.
 
-All four flavors use Zsh as the default login shell in live and installed sessions. A shell set for an account in the NixOS configuration takes precedence.
+All four flavors use Zsh as the default login shell in live and installed sessions. NexOS supplies its startup configuration automatically, so the first interactive shell does not ask users to generate a Zsh configuration. A shell set for an account in the NixOS configuration takes precedence.
 
 Both Nes flavors include Bat, Delta, direnv, eza, fd, fzf, Lazygit, ripgrep, Starship and Zoxide. Desktop Nes also includes KeePassXC.
 
@@ -131,11 +131,11 @@ Add shared Nes packages and settings in [the Server Nes profile](../profiles/ser
 
 ### Nes dotfiles
 
-Server Nes and Desktop Nes include the public [Nes dotfiles](https://github.com/robotmindio/nes-dotfiles) in `/etc/nexos/dotfiles`. Zsh loads the shared aliases, tool integrations, and Starship fallback. Git and Emacs load the shared settings before reading each account's own configuration.
+Server Nes and Desktop Nes automatically install the public [Nes dotfiles](https://github.com/robotmindio/nes-dotfiles) in `/etc/nexos/dotfiles` and link the bundle at `~/.config/nes-dotfiles` at user-session startup. Zsh loads shared aliases, tool integrations and the Starship fallback even for accounts with no personal startup files. Git and Emacs load shared settings before each account’s own configuration. Existing personal configuration takes precedence; no manual setup is required.
 
 In Zsh, type the beginning of a command and press ↑ or ↓ to move through matching history entries. With an empty prompt, the arrows browse the full history. Key bindings in your `~/.zshrc` take precedence.
 
-The Git ignore file (`git/ignore`), SSH defaults (`ssh/config`), Leiningen profile (`lein/profiles.clj`), and Emacs user service (`systemd/emacs.service`) are available under `/etc/nexos/dotfiles` for optional use. See the [bundle setup instructions](https://github.com/robotmindio/nes-dotfiles/blob/main/README.md) to enable them for an account.
+The Git ignore file is linked at `~/.config/git/ignore` if that path is absent. SSH defaults (`ssh/config`), Leiningen profile (`lein/profiles.clj`), and Emacs user service (`systemd/emacs.service`) are included in the installed bundle for optional activation. See the [bundle setup instructions](https://github.com/robotmindio/nes-dotfiles/blob/main/README.md) to enable them for an account.
 
 The shared working guide is at `/etc/nexos/dotfiles/AGENTS.md`. When the user session starts, NexOS links it from the default Codex path `~/.codex/AGENTS.md` and OpenCode path `~/.config/opencode/AGENTS.md` where those files are absent. Existing account files take precedence. Accounts with custom configuration directories can link to the same shared guide from those directories. Put project-specific guidance in the repository's `AGENTS.md`. [OpenCode instructions](https://opencode.ai/docs/instructions/)
 
@@ -151,7 +151,7 @@ Both Nes flavors include the Tailscale command and start its service at boot. Ru
 
 Systems installed by either guided installer or the unattended VM launcher track the NexOS `stable` channel. The updater checks for a published release and applies it using the machine’s selected flavor. The timer schedules a check five minutes after boot plus hourly checks, with a randomized delay of up to ten minutes. The updater records the release in `/etc/nixos/flake.lock` after the new generation activates successfully.
 
-On a managed desktop, open **System Settings → NexOS** to see the installed release, last check, result and any restart prompt. **Check now** runs the same updater as the automatic timer.
+On a managed desktop, open **System Settings → NexOS** to see the installed release, current activity, time in the current phase, total elapsed time, and any restart prompt. The last completed check and result are displayed separately from a running check. Failed checks include the phase, exit code and a short explanation. **Check now** runs the same updater as the automatic timer; terminal-started updates also appear in the panel.
 
 Run these commands in Konsole or a terminal on the NexOS machine.
 
@@ -165,6 +165,10 @@ Run these commands in Konsole or a terminal on the NexOS machine.
 
 Run `sudo update-nexos` for an immediate check with output in your terminal. In the output, **NexOS is current** means the machine already has the published release. **NexOS activated** followed by a commit means the update succeeded. If a flavor change is waiting for a restart, boot into the selected flavor first.
 
+The command announces each phase and repeats its activity with elapsed time every ten seconds while a command is running. If another update, backup or flavor change holds the shared lock, it reports the wait before blocking; a lock-holder PID is included when available. The wait has no arbitrary timeout because another operation may still be applying system changes. Nix download and build output remains visible in the terminal or service journal. The panel refreshes activity every two seconds and uses an indeterminate progress bar, since Nix does not provide a reliable overall percentage.
+
+These progress details require the updated updater and Settings panel. An already-running older updater keeps its previous output behavior until it finishes; an older service without progress metadata is identified as running without detailed progress. Reopen System Settings after installing this release to load the new panel.
+
 Open **System Settings → NexOS → Backups** to see saved configuration versions, restore a retained system generation, or move your personal setup to another installed computer. [Backups and recovery](BACKUPS.md)
 
 On an enrolled Desktop or Desktop Nes installation, the first update installs
@@ -173,6 +177,37 @@ NVIDIA boot generation. Restart to load the selected driver. If the new
 generation has display problems, boot the previous generation and restore its
 configuration through **System Backups**. The attempted migration stays on hold
 for that release.
+
+### Update release packages
+
+Maintainers can update the package sources from a repository checkout on Linux:
+
+```bash
+./actualizar_nexos.sh
+```
+
+The command takes no arguments. It requires Nix, network access and GitHub
+credentials with permission to push to this repository. The launcher provides
+Python and Git from the checkout's locked Nixpkgs input.
+
+The updater fetches `origin/stable` and prepares a separate worktree, preserving
+the original checkout and its local edits. It refreshes all flake inputs, uses
+`nixos-unstable` as the Nixpkgs source, and updates the uBlock Origin and bundled
+Nes dotfiles pins where configured. These are the versions available from those
+sources; individual upstream projects may have newer releases. The NexOS Git
+release branch remains `stable`, and `system.stateVersion` stays unchanged.
+
+It validates the NVIDIA catalog when present, evaluates the flake and runs the
+test suite. After those checks pass, it pushes the candidate commit to `stable`
+using a fast-forward push. Enrolled clients build and apply the updated packages
+during their normal update check. Use [the ISO build script](#build-and-boot-the-live-isos)
+when you need a new installer image.
+
+If a step fails, the candidate is retained. After correcting the reported
+problem, run the same command to resume. An NVIDIA catalog mismatch requires
+updating the supported PCI IDs from the corresponding driver sources; changing
+only the catalog version labels is insufficient. A rejected push retains the
+validated candidate; a remote-history conflict must be resolved before retrying.
 
 ### Publish a stable release
 

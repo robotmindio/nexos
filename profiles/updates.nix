@@ -85,6 +85,13 @@ in
     nexosRecovery
   ] ++ lib.optionals graphical [ settings policy startUpdate ];
 
+  # Installed desktops need the same launcher as the live installer. NixOS
+  # makes the setuid pkexec wrapper opt-in independently of the polkit daemon.
+  security.polkit = lib.mkIf graphical {
+    enable = true;
+    enablePkexecWrapper = true;
+  };
+
   environment.etc."nexos-recovery-system.json".text = builtins.toJSON {
     revision = nexosReleaseRevision;
     inherit (config.time) timeZone;

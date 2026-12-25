@@ -43,7 +43,8 @@ KCM.SimpleKCM {
         }
 
         Controls.Label {
-            Kirigami.FormData.label: qsTr("Last check")
+            Kirigami.FormData.label: qsTr("Last completed check")
+            textFormat: Text.PlainText
             text: kcm.updates.lastCheck
         }
 
@@ -51,7 +52,40 @@ KCM.SimpleKCM {
             Kirigami.FormData.label: qsTr("Last result")
             width: Math.min(implicitWidth, Kirigami.Units.gridUnit * 26)
             wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: kcm.updates.result
+        }
+
+        Controls.Label {
+            visible: text.length > 0
+            Kirigami.FormData.label: qsTr("Last failure details")
+            width: Math.min(implicitWidth, Kirigami.Units.gridUnit * 26)
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: kcm.updates.failureDetails
+        }
+
+        Controls.Label {
+            visible: kcm.updates.busy
+            Kirigami.FormData.label: qsTr("Current activity")
+            width: Math.min(implicitWidth, Kirigami.Units.gridUnit * 26)
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: kcm.updates.progressMessage
+        }
+
+        Controls.Label {
+            visible: text.length > 0
+            width: Math.min(implicitWidth, Kirigami.Units.gridUnit * 26)
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: kcm.updates.progressElapsed
+        }
+
+        Controls.ProgressBar {
+            visible: kcm.updates.busy
+            indeterminate: kcm.updates.busy
+            Accessible.name: kcm.updates.progressMessage
         }
 
         Controls.Button {
@@ -64,13 +98,15 @@ KCM.SimpleKCM {
             visible: text.length > 0
             width: Math.min(implicitWidth, Kirigami.Units.gridUnit * 26)
             wrapMode: Text.Wrap
-            text: kcm.updates.busy ? qsTr("Checking for or applying updates…") : kcm.updates.requestError
+            textFormat: Text.PlainText
+            text: kcm.updates.requestError
         }
 
         Controls.Label {
             visible: kcm.updates.restartRequired
             width: Math.min(implicitWidth, Kirigami.Units.gridUnit * 26)
             wrapMode: Text.Wrap
+            textFormat: Text.PlainText
             text: qsTr("Restart to use the updated kernel.")
         }
 

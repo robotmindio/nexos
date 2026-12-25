@@ -261,8 +261,10 @@ prepare_offline_recovery() {
     options = [ \"fmask=0077\" \"dmask=0077\" ];
   };"
     fi
-    write_host_configuration "$plan"
     nixos-generate-config --show-hardware-config --no-filesystems > "$plan/hardware-configuration.nix"
+    detect-graphics --nix "$plan/hardware-graphics.nix" \
+        --json "$plan/hardware-graphics.json"
+    write_host_configuration "$plan"
     write_recovery_setup "$plan"
     printf '\nBuilding the exact target system using the installer media…\n'
     nix build --offline --no-update-lock-file --out-link "$work/system" \
@@ -277,7 +279,7 @@ install_recovery_system() {
     local root=$1 config=$1/etc/nixos
     if [[ $recovery_offline == yes ]]; then
         install -d -m 0755 "$config"
-        install -m 0644 "$plan/"{configuration.nix,hardware-configuration.nix,flake.nix,flake.lock,recovery-settings.nix,recovery-settings.json} "$config/"
+        install -m 0644 "$plan/"{configuration.nix,hardware-configuration.nix,hardware-graphics.nix,hardware-graphics.json,flake.nix,flake.lock,recovery-settings.nix,recovery-settings.json} "$config/"
         nixos-install --root "$root" --system "$recovery_closure" --no-root-passwd --no-channel-copy
     else
         # Hardware, account and bootloader configuration comes from the guided installer.

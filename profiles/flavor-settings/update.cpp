@@ -6,11 +6,15 @@
 #include <QDBusPendingReply>
 #include <QDBusVariant>
 #include <QDateTime>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QLocale>
+#include <QStringList>
 #include <QTimer>
+
+#include <sys/stat.h>
 
 namespace {
 QJsonObject readObject(const QString &path)
@@ -31,6 +35,128 @@ QJsonObject readNexosInput()
     return nodes.value(input).toObject();
 }
 
+bool protectedPath(const QFileInfo &info, bool directory)
+{
+    return !info.isSymLink() && info.ownerId() == 0
+        && (directory ? info.isDir() : info.isFile())
+        && !(info.permissions() & (QFileDevice::WriteGroup | QFileDevice::WriteOther));
+}
+
+bool liveProgressProcess(int pid, const QString &startTicks)
+{
+    const auto path = QStringLiteral("/proc/%1/stat").arg(pid);
+    if (startTicks.isEmpty() || QFileInfo(path).ownerId() != 0) {
+        return false;
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    // comm (field 2) may contain spaces or parentheses. Fields after its last
+    // closing parenthesis start with the process state (field 3).
+    const auto stat = file.read(8192);
+    const auto end = stat.lastIndexOf(')');
+    if (end < 0) {
+        return false;
+    }
+    const auto fields = stat.mid(end + 1).simplified().split(' ');
+    return fields.size() > 19 && fields.at(0).size() == 1
+        && fields.at(0) != "Z" && fields.at(0) != "X" && fields.at(0) != "x"
+        && fields.at(19) == startTicks.toLatin1();
+}
+
+QJsonObject readActiveProgress()
+{
+    const QDir directory(QStringLiteral("/run/nexos-updates"));
+    if (!protectedPath(QFileInfo(directory.absolutePath()), true)) {
+        return {};
+    }
+
+    QJsonObject selected;
+    QDateTime selectedStart;
+    const auto entries = directory.entryInfoList({QStringLiteral("*.json")}, QDir::Files | QDir::NoSymLinks, QDir::Name);
+    for (const auto &entry : entries) {
+        if (!protectedPath(entry, false)) {
+            continue;
+        }
+        QFile file(entry.absoluteFilePath());
+        if (!file.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        // Check the opened file too: progress is replaced atomically by root.
+        struct stat metadata {};
+        if (fstat(file.handle(), &metadata) != 0 || !S_ISREG(metadata.st_mode)
+            || metadata.st_uid != 0 || (metadata.st_mode & (S_IWGRP | S_IWOTH))) {
+            continue;
+        }
+        const auto data = file.read(16385);
+        if (data.size() > 16384) {
+            continue;
+        }
+        const auto progress = QJsonDocument::fromJson(data).object();
+        const auto pidValue = progress.value(QStringLiteral("pid"));
+        const int pid = pidValue.toInt(-1);
+        const auto started = QDateTime::fromString(progress.value(QStringLiteral("startedAt")).toString(), Qt::ISODate);
+        const auto stageStarted = QDateTime::fromString(progress.value(QStringLiteral("stageStartedAt")).toString(), Qt::ISODate);
+        const auto updated = QDateTime::fromString(progress.value(QStringLiteral("updatedAt")).toString(), Qt::ISODate);
+        if (progress.value(QStringLiteral("version")).toInt() != 1
+            || !pidValue.isDouble() || pid <= 0 || pidValue.toDouble() != pid
+            || entry.fileName() != QStringLiteral("%1.json").arg(pid)
+            || !progress.value(QStringLiteral("lockAcquired")).isBool()
+            || !started.isValid() || !stageStarted.isValid() || !updated.isValid()
+            || progress.value(QStringLiteral("stage")).toString().isEmpty()
+            || !liveProgressProcess(pid, progress.value(QStringLiteral("processStartTicks")).toString())) {
+            continue;
+        }
+        const bool ownsLock = progress.value(QStringLiteral("lockAcquired")).toBool();
+        const bool selectedOwnsLock = selected.value(QStringLiteral("lockAcquired")).toBool();
+        if (selected.isEmpty() || (ownsLock && !selectedOwnsLock)
+            || (ownsLock == selectedOwnsLock && started < selectedStart)) {
+            selected = progress;
+            selectedStart = started;
+        }
+    }
+    return selected;
+}
+
+QString stageLabel(const QString &stage)
+{
+    if (stage == QStringLiteral("waiting-lock")) {
+        return UpdateSettings::tr("Waiting for another NexOS operation");
+    }
+    if (stage == QStringLiteral("checking-configuration")) {
+        return UpdateSettings::tr("Checking the system configuration");
+    }
+    if (stage == QStringLiteral("checking-recovery")) {
+        return UpdateSettings::tr("Checking system recovery");
+    }
+    if (stage == QStringLiteral("fetching-release")) {
+        return UpdateSettings::tr("Fetching the latest stable release");
+    }
+    if (stage == QStringLiteral("checking-graphics")) {
+        return UpdateSettings::tr("Checking the graphics configuration");
+    }
+    if (stage == QStringLiteral("preparing-backup")) {
+        return UpdateSettings::tr("Preparing a system backup");
+    }
+    if (stage == QStringLiteral("building-system")) {
+        return UpdateSettings::tr("Building and applying the system update");
+    }
+    if (stage == QStringLiteral("recording-result")) {
+        return UpdateSettings::tr("Recording the update result");
+    }
+    if (stage == QStringLiteral("recovering")) {
+        return UpdateSettings::tr("Checking recovery after an interrupted update");
+    }
+    return UpdateSettings::tr("Updating NexOS");
+}
+
+QString elapsedText(qint64 seconds)
+{
+    seconds = qMax<qint64>(0, seconds);
+    return UpdateSettings::tr("%1 min %2 s").arg(seconds / 60).arg(seconds % 60);
+}
+
 bool updatedKernel()
 {
     const auto booted = QFileInfo(QStringLiteral("/run/booted-system/kernel")).canonicalFilePath();
@@ -42,7 +168,10 @@ bool updatedKernel()
 UpdateSettings::UpdateSettings(QObject *parent)
     : QObject(parent)
 {
-    connect(&process, &QProcess::stateChanged, this, &UpdateSettings::changed);
+    connect(&process, &QProcess::stateChanged, this, [this] {
+        rememberBusyStart();
+        Q_EMIT changed();
+    });
     connect(&process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) {
             errorMessage = tr("Could not start the update check.");
@@ -117,6 +246,59 @@ QString UpdateSettings::result() const
     return tr("No recorded result");
 }
 
+QString UpdateSettings::failureDetails() const
+{
+    const auto state = lastResult.value(QStringLiteral("result")).toString();
+    const auto exitCode = lastResult.value(QStringLiteral("exitCode"));
+    if (!state.endsWith(QStringLiteral("-failed")) && state != QStringLiteral("recovery-required")
+        && (!exitCode.isDouble() || exitCode.toInt() == 0)) {
+        return {};
+    }
+    QStringList details;
+    const auto stage = lastResult.value(QStringLiteral("stage")).toString();
+    if (!stage.isEmpty()) {
+        details.append(tr("Phase: %1").arg(stageLabel(stage)));
+    }
+    if (exitCode.isDouble()) {
+        details.append(tr("Exit code: %1").arg(exitCode.toInt()));
+    }
+    const auto message = lastResult.value(QStringLiteral("message")).toString();
+    if (!message.isEmpty() && message.size() <= 1024) {
+        details.append(message);
+    }
+    return details.join(QStringLiteral("\n"));
+}
+
+QString UpdateSettings::progressMessage() const
+{
+    if (!activeProgress.isEmpty()) {
+        const auto message = activeProgress.value(QStringLiteral("message")).toString();
+        return !message.isEmpty() && message.size() <= 1024
+            ? message : stageLabel(activeProgress.value(QStringLiteral("stage")).toString());
+    }
+    if (serviceRunning) {
+        return tr("The update service is running. Detailed progress is not available for this check.");
+    }
+    if (process.state() != QProcess::NotRunning) {
+        return tr("Requesting authorization and starting the update check…");
+    }
+    return {};
+}
+
+QString UpdateSettings::progressElapsed() const
+{
+    const auto now = QDateTime::currentDateTimeUtc();
+    if (!activeProgress.isEmpty()) {
+        const auto started = QDateTime::fromString(activeProgress.value(QStringLiteral("startedAt")).toString(), Qt::ISODate);
+        const auto stageStarted = QDateTime::fromString(activeProgress.value(QStringLiteral("stageStartedAt")).toString(), Qt::ISODate);
+        return tr("This phase: %1 · Total: %2").arg(elapsedText(stageStarted.secsTo(now)), elapsedText(started.secsTo(now)));
+    }
+    if (busy() && observedBusyAt.isValid()) {
+        return tr("Activity observed for %1").arg(elapsedText(observedBusyAt.secsTo(now)));
+    }
+    return {};
+}
+
 bool UpdateSettings::enrolled() const
 {
     const auto source = lockedInput.value(QStringLiteral("original")).toObject();
@@ -139,14 +321,22 @@ void UpdateSettings::refresh()
 {
     const auto input = readNexosInput();
     const auto status = readObject(QStringLiteral("/var/lib/nexos-updates/status.json"));
+    const auto progress = readActiveProgress();
     const bool restart = updatedKernel();
-    if (input != lockedInput || status != lastResult || restart != kernelChanged) {
+    const bool different = input != lockedInput || status != lastResult || progress != activeProgress || restart != kernelChanged;
+    if (different) {
         if (status != lastResult) {
             errorMessage.clear();
         }
         lockedInput = input;
         lastResult = status;
+        activeProgress = progress;
         kernelChanged = restart;
+    }
+    rememberBusyStart();
+    // The timestamps do not change while a phase is running; notify on each
+    // poll so its elapsed time continues advancing in an open panel.
+    if (different || busy()) {
         Q_EMIT changed();
     }
 
@@ -164,8 +354,18 @@ void UpdateSettings::refresh()
             || state == QStringLiteral("deactivating");
         if (serviceRunning != running) {
             serviceRunning = running;
+            rememberBusyStart();
             Q_EMIT changed();
         }
         call->deleteLater();
     });
+}
+
+void UpdateSettings::rememberBusyStart()
+{
+    if (busy() && !observedBusyAt.isValid()) {
+        observedBusyAt = QDateTime::currentDateTimeUtc();
+    } else if (!busy()) {
+        observedBusyAt = {};
+    }
 }

@@ -46,8 +46,8 @@ settings=$(nix eval --json --no-update-lock-file "path:$config#nixosConfiguratio
       nvidia.prime.nvidiaBusId
     ];
     eligible =
-      builtins.elem config.nexos.flavor [ "desktop" "desktop-nes" ]
-      && config.services.desktopManager.plasma6.enable
+      builtins.elem config.nexos.flavor [ "desktop" "desktop-nes" "server-nes" ]
+      && (config.nexos.flavor == "server-nes" || config.services.desktopManager.plasma6.enable)
       && config.services.xserver.videoDrivers == [ "modesetting" "fbdev" ]
       && !config.hardware.nvidia.datacenter.enable
       && builtins.all (option: option.highestPrio >= 1500) defaults
