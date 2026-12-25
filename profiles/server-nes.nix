@@ -28,6 +28,10 @@ in
   nexos.flavor = lib.mkDefault "server-nes";
   environment.etc."nexos/dotfiles".source = dotfiles;
   systemd.user.tmpfiles.rules = [
+    # Make the same immutable bundle available at its documented user path.
+    # L (not L+) never replaces an existing file, directory or symlink.
+    "L %h/.config/nes-dotfiles - - - - /etc/nexos/dotfiles"
+    "L %h/.config/git/ignore - - - - /etc/nexos/dotfiles/git/ignore"
     "d %h/.codex :0700 - - -"
     "d %h/.config/opencode :0700 - - -"
     "L %h/.codex/AGENTS.md - - - - /etc/nexos/dotfiles/AGENTS.md"
