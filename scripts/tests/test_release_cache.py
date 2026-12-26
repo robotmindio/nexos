@@ -30,7 +30,7 @@ class CacheTests(unittest.TestCase):
 
     def fake_run(self, args, root, *, capture=False):
         self.calls.append(args)
-        if "build" in args:
+        if "build" in args or "eval" in args:
             return PATH
 
     def fake_git(self, root, *args):
@@ -50,7 +50,7 @@ class CacheTests(unittest.TestCase):
         self.assertIn("https://nexos-test.cachix.org", self.calls[3])
         self.assertIn("extra-trusted-public-keys", self.calls[3])
         self.assertIn(KEY, self.calls[3])
-        self.assertIn("--recursive", self.calls[3])
+        self.assertNotIn("--recursive", self.calls[3])
         self.assertEqual(self.calls[4][1], "push")
         self.assertEqual(len(self.calls), 5)
         self.assertNotIn("fixture-token", str(self.calls))
@@ -77,12 +77,26 @@ class CacheTests(unittest.TestCase):
                 updater.publish_candidate(self.root, SHA)
         self.assertFalse(any(c[0] == "git" and c[1] == "push" for c in self.calls))
 
-    def test_missing_token_fails_before_build(self):
+    def test_no_token_uses_verified_remote_without_build(self):
         with patch.dict(os.environ, {"CACHIX_AUTH_TOKEN": ""}), \
                 patch.object(updater, "run", side_effect=self.fake_run):
+            self.assertTrue(updater.publish_binary_cache(self.root))
+        self.assertEqual([c[-1] for c in self.calls[:2]],
+                         [".#cache-kwin-desktop.outPath", ".#cache-kwin-desktop-nes.outPath"])
+        self.assertIn("verify", self.calls[2])
+        self.assertEqual(len(self.calls), 3)
+
+    def test_no_token_uncached_release_fails_before_build_or_push(self):
+        def missing(args, root, *, capture=False):
+            if "verify" in args:
+                raise subprocess.CalledProcessError(1, args)
+            return self.fake_run(args, root, capture=capture)
+        with patch.dict(os.environ, {"CACHIX_AUTH_TOKEN": ""}), \
+                patch.object(updater, "run", side_effect=missing), \
+                patch.object(updater, "git_probe", side_effect=self.fake_git):
             with self.assertRaises(updater.UpdateError):
-                updater.publish_binary_cache(self.root)
-        self.assertEqual(self.calls, [])
+                updater.publish_candidate(self.root, SHA)
+        self.assertFalse(any("build" in c or "push" in c for c in self.calls))
 
     def test_unconfigured_has_no_cache_side_effects(self):
         self.config.write_text("null")

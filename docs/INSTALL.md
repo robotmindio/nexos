@@ -232,18 +232,23 @@ upstream once the same behavior is independently verified. Until then, the
 optional managed cache prebuilds only the patched KWin runtime targets for both
 desktop editions; all available upstream paths are reused from cache.nixos.org.
 
-To activate it, create a public managed-signing cache on Cachix with
-cache.nixos.org as its upstream, review the exact cache name and public key in
-`release-cache.json` as {"name": "...", "publicKey": "..."}, and provision a
-per-cache read/write token in the trusted builder's environment
-(`CACHIX_AUTH_TOKEN`), never Git or client configuration. The default null
-configuration leaves existing workflows operational and does not claim caching.
-The package publisher builds both KWin outputs, deduplicates identical paths,
-runs the pinned Cachix CLI (upstream paths are not uploaded), and verifies the
-recursive remote signatures before pushing stable. For another reviewed
-release, use `python3 actualizar_nexos.py --cache-only` from its clean checkout
-before promotion. Configure a required release gate when the real cache is
-provisioned; merging a PR by itself does not prewarm it.
+The public managed-signing cache is `https://robotmindio-nexos.cachix.org`,
+with cache.nixos.org as upstream and its public key in `release-cache.json`.
+The scoped read/write token lives in the GitHub Actions environment
+`nexos-release-cache`, never Git or client configuration. The workflow builds
+both locked KWin outputs, deduplicates identical paths, publishes through
+the pinned Cachix CLI and verifies the downstream root signatures. A separate
+fresh runner substitutes both outputs with builds disabled, using official and
+downstream caches, without write credentials.
+
+The package publisher verifies exact remote roots before pushing stable. If
+they are already available, no local credential or compilation is required.
+For a new, uncached candidate, a trusted builder must run
+`python3 actualizar_nexos.py --cache-only` with the scoped token before
+promotion; the publisher refuses to push an uncached candidate without it.
+The CI workflow also runs on stable as a repair/check, but a post-merge run
+alone is not a prepromotion gate. Verify that the exact candidate has been
+cached before merging a change to the compositor or lock file.
 
 First activation adds the public cache and trust key to enrolled clients;
 subsequent updates can substitute the cached paths. No credentials are installed
