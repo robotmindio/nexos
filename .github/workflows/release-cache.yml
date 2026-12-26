@@ -23,7 +23,7 @@ jobs:
             experimental-features = nix-command flakes
             max-jobs = 1
             cores = 4
-      - name: Publish exact locked KWin outputs
+      - name: Publish exact locked downstream outputs
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
         run: |
@@ -41,14 +41,20 @@ jobs:
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
-      - name: Substitute both exact outputs with builds disabled
+      - name: Substitute all exact downstream outputs with builds disabled
         run: |
           set -euo pipefail
           name=$(jq -er .name release-cache.json)
           key=$(jq -er .publicKey release-cache.json)
           url="https://$name.cachix.org"
+          targets=$(nix eval --json --no-update-lock-file .#packages.x86_64-linux \
+            --apply 'p: builtins.filter (n: builtins.match "cache-.+" n != null) (builtins.attrNames p)')
+          jq -e 'index("cache-kwin-desktop") != null and index("cache-kwin-desktop-nes") != null' <<< "$targets"
+          mapfile -t names < <(jq -r '.[]' <<< "$targets")
+          attrs=()
           # On this fresh runner, exact root paths must not exist before substitution.
-          for target in cache-kwin-desktop cache-kwin-desktop-nes; do
+          for target in "${names[@]}"; do
+            attrs+=(".#$target")
             out=$(nix eval --raw --no-update-lock-file ".#$target.outPath")
             test ! -e "$out"
           done
@@ -56,5 +62,5 @@ jobs:
             --max-jobs 0 --option fallback false \
             --option extra-substituters "$url" \
             --option extra-trusted-public-keys "$key" \
-            .#cache-kwin-desktop .#cache-kwin-desktop-nes
+            "${attrs[@]}"
           CACHIX_AUTH_TOKEN= python3 actualizar_nexos.py --cache-only

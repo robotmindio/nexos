@@ -238,7 +238,7 @@ It validates the NVIDIA catalog, evaluates the flake without building it,
 runs the existing tests and fast-forwards the candidate to `stable`. Standard
 free GitHub-hosted runners then prepare Cachix and independently verify a cold
 download with builds disabled. The command waits for those two jobs to finish
-successfully for the exact published commit; it does not compile KWin locally
+successfully for the exact published commit; it does not compile downstream cache outputs locally
 or need a Cachix token. This direct publication mode assumes a development
 fleet: until the cache workflow is successful, a client may still need to
 compile missing packages locally. Wait for the confirmation before updating
@@ -257,7 +257,7 @@ validate against stable; the updater never force-pushes. If the push succeeded
 but waiting for Actions was interrupted, run the command again to resume
 waiting for that exact stable commit without pushing or downloading again.
 
-### Package reuse and optional KWin release cache
+### Package reuse and optional release cache
 
 NexOS uses the locked Nixpkgs binary cache where possible. The global zshenv
 supplies a missing first-shell file before Zsh's new-user check, preserving
@@ -271,21 +271,26 @@ getter or fallback string (see the negative and positive Wayland device
 evidence in [iso-smoke.md](../evidence/iso-smoke.md)). The small downstream
 patch is required for 0.4 defaults and user override precedence. Prefer
 upstream once the same behavior is independently verified. Until then, the
-optional managed cache prebuilds only the patched KWin runtime targets for both
-desktop editions; all available upstream paths are reused from cache.nixos.org.
+optional managed cache prebuilds the patched KWin runtime targets for both
+desktop editions. Other downstream outputs are enumerated explicitly by the
+flake's `cache-*` packages. In particular, the pinned Python 3.14.11 docs
+require the doc-only upstream workaround from Nixpkgs
+[#607275](https://github.com/NixOS/nixpkgs/pull/607275); publish that exact
+output too, only while the local workaround is active. The interpreter is
+unchanged and upstream paths remain reusable from cache.nixos.org.
 
 The public managed-signing cache is `https://robotmindio-nexos.cachix.org`,
 with cache.nixos.org as upstream and its public key in `release-cache.json`.
 The scoped read/write token lives in the GitHub Actions environment
 `nexos-release-cache`, never Git or client configuration. The publisher first
-checks the signatures for the exact locked KWin outputs and skips compilation
+checks the signatures for the exact locked downstream outputs and skips compilation
 and upload for already available outputs, even when authenticated. It builds
 only missing paths (deduplicating identical editions), uses both caches as
 substituters, publishes and verifies signatures. A separate fresh runner
-substitutes both outputs with builds disabled, without write credentials.
+substitutes every declared output with builds disabled, without write credentials.
 
 The workflow runs only on pushes to `stable`, not on a schedule. It first
-checks the exact KWin outputs, compiles only missing paths, and checks an
+checks the exact downstream outputs, compiles only missing paths, and checks an
 independent client download. The package updater checks the exact stable SHA,
 workflow identity and both successful jobs. A failed cache run is reported as
 a published development release with a cache not yet confirmed, not as success.

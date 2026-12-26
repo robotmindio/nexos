@@ -1,0 +1,52 @@
+name: NexOS Python documentation
+on:
+  pull_request:
+    branches: [stable]
+    paths:
+      - 'flake.lock'
+      - 'flake.nix'
+      - 'nexos.nix'
+      - 'tests/python-docs.nix'
+      - 'actualizar_nexos.py'
+      - 'scripts/tests/test_release_cache.py'
+      - '.github/workflows/python-docs.yml'
+      - '.github/workflows/release-cache.yml'
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Exercise release-cache policy and optional target
+        run: python3 -m unittest discover -s scripts/tests -p test_release_cache.py -v
+      - uses: cachix/install-nix-action@2126ae7fc54c9df00dd18f7f18754393182c73cd # v31.9.1
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            max-jobs = 1
+            cores = 4
+      - name: Build real Python docs and evaluate installed flavors
+        run: |
+          set -euo pipefail
+          report=$(nix build --no-link --print-out-paths --no-update-lock-file -L .#checks.x86_64-linux.python-docs)
+          cat "$report" | jq .
+          test "$(jq length "$report")" -eq 4
+          # Inspect buildEnv's actual input graph for both the default and a
+          # Python-inclusive installed composition; do not build entire ISOs.
+          while read -r row; do
+            actual=$(jq -r .actualSystemPath <<< "$row")
+            explicit=$(jq -r .withPythonSystemPath <<< "$row")
+            old=$(jq -r .originalDoc <<< "$row")
+            fixed=$(jq -r .fixedDoc <<< "$row")
+            nix derivation show "$explicit" | jq -e --arg p "$fixed" 'to_entries[0].value.inputDrvs | has($p)'
+            if [[ "$old" != "$fixed" ]]; then
+              for drv in "$actual" "$explicit"; do
+                nix derivation show "$drv" | jq -e --arg p "$old" 'to_entries[0].value.inputDrvs | has($p) | not'
+              done
+            fi
+          done < <(jq -c '.[]' "$report")
+          nix flake check --no-build --no-update-lock-file
