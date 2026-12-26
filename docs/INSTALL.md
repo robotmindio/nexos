@@ -205,11 +205,15 @@ using a fast-forward push. Enrolled clients build and apply the updated packages
 during their normal update check. Use [the ISO build script](#build-and-boot-the-live-isos)
 when you need a new installer image.
 
-If a step fails, the candidate is retained. After correcting the reported
-problem, run the same command to resume. An NVIDIA catalog mismatch requires
-updating the supported PCI IDs from the corresponding driver sources; changing
-only the catalog version labels is insufficient. A rejected push retains the
-validated candidate; a remote-history conflict must be resolved before retrying.
+If a step fails, the candidate is retained. Run `git pull` in the stable
+checkout and then run the same command again. If remote stable has changed,
+the updater archives the previous state and prepares a fresh candidate from
+the new stable commit, preserving the previous worktree and any local edits.
+If stable is unchanged, it resumes the retained candidate. An NVIDIA catalog
+mismatch requires updating the supported PCI IDs from the corresponding driver
+sources; changing only the catalog version labels is insufficient. If a push
+is rejected because stable advanced, retry the same command to rebuild and
+validate against stable; the updater never force-pushes.
 
 ### Publish a stable release
 
