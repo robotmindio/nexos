@@ -20,7 +20,7 @@ REQUIRED = ("bash", "jq", "flock")
 # This helper never runs Nix, rebuilds a system, or accesses the network. Its
 # snapshots observe the production script's atomic files at command boundaries.
 COMMAND_FIXTURE = r'''
-import json, os, shutil, sys, time
+import json, os, shutil, subprocess, sys, time
 from pathlib import Path
 
 root = Path(os.environ["NEXOS_TEST_ROOT"])
@@ -69,6 +69,13 @@ elif name == "backup":
     code = int(os.environ.get(variable, "0"))
     if code:
         sys.exit(code)
+    if action == "_guard" and os.environ.get("NEXOS_TEST_REAL_GUARD") == "yes":
+        # The internal transaction command still requires the *same* inherited
+        # fd and verifies backup state under that lock.
+        completed = subprocess.run([sys.executable, str(root / "real-backup"), "_guard"],
+                                   pass_fds=(9,), timeout=3)
+        if completed.returncode:
+            sys.exit(completed.returncode)
     if action == "_begin":
         (root / (run + ".staged")).write_text(args[-1])
     elif action == "_commit":
@@ -82,6 +89,15 @@ elif name == "graphics":
         (Path(args[0]) / "graphics.nix").write_text("{}\n")
         print("configured")
 elif name == "nixos-rebuild":
+    if os.environ.get("NEXOS_TEST_SCAN_DURING_REBUILD") == "yes":
+        # Model NixOS activation waiting for an independent systemd service's
+        # startup while update-nexos still owns its exclusive transaction lock.
+        # The child deliberately does not inherit fd 9.
+        completed = subprocess.run([sys.executable, str(root / "real-backup"), "scan"],
+                                   capture_output=True, text=True, close_fds=True, timeout=3)
+        (root / "scan-output").write_text(completed.stdout + completed.stderr)
+        if completed.returncode:
+            sys.exit(completed.returncode)
     sys.exit(int(os.environ.get("NEXOS_TEST_REBUILD_EXIT", "0")))
 else:
     raise AssertionError("Unexpected fixture command: " + name)
@@ -141,6 +157,26 @@ class UpdateProgressTest(unittest.TestCase):
         self.update = self.root / "update"
         self.update.write_text(source)
         self.update.chmod(0o755)
+        # Run the real system-backup CLI with isolated filesystem paths and
+        # only the administrative-user gate removed, as done for the shell
+        # updater above. All real ownership, lock and backup checks remain.
+        backup_source = (SCRIPTS / "nexos-system-backup.py").read_text()
+        for original, fixture in {
+            "/etc/nixos": self.config,
+            "/var/lib/nexos-system-backup": self.root / "system-backups",
+            "/nix/var/nix/profiles/system": self.root / "profile",
+            "/run/current-system": self.root / "current-system",
+            "/run/booted-system": self.root / "booted-system",
+            "/nix/var/nix/gcroots/nexos-system-backup": self.root / "gcroots",
+            "/run/lock/update-nexos.lock": self.root / "update.lock",
+        }.items():
+            target = f'Path("{original}")'
+            self.assertIn(target, backup_source)
+            backup_source = backup_source.replace(target, f"Path({str(fixture)!r})")
+        gate = "if os.geteuid() != 0:"
+        self.assertIn(gate, backup_source)
+        self.real_backup = self.root / "real-backup"
+        self.real_backup.write_text(backup_source.replace(gate, "if False:"))
         self.processes = []
         self.addCleanup(self.stop_processes)
 
@@ -349,6 +385,71 @@ class UpdateProgressTest(unittest.TestCase):
         self.assertEqual((self.config / "flake.lock").read_bytes(), self.initial_lock)
         self.assert_lock_free()
 
+    def test_scheduled_scan_returns_during_activation_and_retries_after_unlock(self):
+        process = self.start(NEW_RELEASE="yes", SCAN_DURING_REBUILD="yes")
+        completed = self.finish(process)
+        self.assertEqual((completed["result"], completed["exitCode"]), ("updated", 0))
+        self.assert_phase(process, "backup", "preparing-backup", "_begin")
+        self.assert_phase(process, "backup", "recording-result", "_commit")
+        self.assertIn("scan deferred", (self.root / "scan-output").read_text())
+        self.assertFalse((self.root / "system-backups").exists(),
+                         "A contended scan touched backup state")
+        self.assert_lock_free()
+
+        # The scheduled scan still performs a real snapshot once it can
+        # obtain the lock. This is the same CLI the timer will retry.
+        scan = subprocess.run([sys.executable, str(self.real_backup), "scan"],
+                              capture_output=True, text=True, timeout=3)
+        self.assertEqual(scan.returncode, 0, scan.stderr)
+        self.assertNotIn("deferred", scan.stdout)
+        status = json.loads((self.root / "system-backups/status.json").read_text())
+        self.assertEqual(len(status["entries"]), 1)
+        self.assert_lock_free()
+
+    def test_explicit_save_waits_for_lock_and_backup_errors_still_fail(self):
+        owner = self.start("owner", HOLD_FETCH="yes")
+        self.wait_for(lambda: self.stage(owner, "fetching-release"), "owner fetching")
+        output = (self.root / "save.output").open("w")
+        save = subprocess.Popen([sys.executable, str(self.real_backup), "save"],
+                                stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+        self.processes.append((save, output))
+        with self.assertRaises(subprocess.TimeoutExpired):
+            save.wait(timeout=0.3)
+        self.assertFalse((self.root / "system-backups").exists())
+
+        (self.root / "owner.release-fetch").touch()
+        self.assertEqual(self.finish(owner)["result"], "current")
+        self.assertEqual(save.wait(timeout=3), 0, (self.root / "save.output").read_text())
+        self.assertTrue((self.root / "system-backups/status.json").exists())
+        self.assert_lock_free()
+
+        # A real backup error is not converted into a successful deferral.
+        shared = self.config / "unsafe-config.nix"
+        shared.write_text("{}\n")
+        shared.chmod(0o666)
+        for action in ("save", "scan"):
+            with self.subTest(action=action):
+                failed = subprocess.run([sys.executable, str(self.real_backup), action],
+                                        capture_output=True, text=True, timeout=3)
+                self.assertEqual(failed.returncode, 1, failed.stdout + failed.stderr)
+                self.assertIn("Only root-owned, non-shared system configuration is supported", failed.stderr)
+                self.assertNotIn("deferred", failed.stdout)
+        self.assert_lock_free()
+
+    def test_inherited_guard_still_requires_the_updater_lock(self):
+        process = self.start(REAL_GUARD="yes")
+        completed = self.finish(process)
+        self.assertEqual((completed["result"], completed["exitCode"]), ("current", 0))
+        self.assert_phase(process, "backup", "checking-recovery", "_guard")
+        self.assertTrue((self.root / "system-backups/status.json").exists())
+        self.assert_lock_free()
+
+        # The internal transaction cannot be invoked without inherited fd 9.
+        failed = subprocess.run([sys.executable, str(self.real_backup), "_guard"],
+                                capture_output=True, text=True, timeout=3)
+        self.assertNotEqual(failed.returncode, 0, failed.stdout + failed.stderr)
+        self.assert_lock_free()
+
     def test_backup_sentinels_keep_their_results_without_rebuilding(self):
         for action, sentinel, code, result in (
             ("GUARD", 75, 0, "restart-required"),
@@ -356,6 +457,7 @@ class UpdateProgressTest(unittest.TestCase):
             ("BEGIN", 75, 0, "restart-required"),
             ("BEGIN", 76, 1, "recovery-required"),
             ("BEGIN", 77, 0, "held"),
+            ("BEGIN", 91, 91, "backup-failed"),
         ):
             with self.subTest(action=action, sentinel=sentinel):
                 process = self.start(action + str(sentinel), NEW_RELEASE="yes",
