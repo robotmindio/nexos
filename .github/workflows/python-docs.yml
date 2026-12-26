@@ -35,6 +35,15 @@ jobs:
           report=$(nix build --no-link --print-out-paths --no-update-lock-file -L .#checks.x86_64-linux.python-docs)
           cat "$report" | jq .
           test "$(jq length "$report")" -eq 4
+          # Make the published output exactly the one consumed by every
+          # installed flavor; skip the downstream cache once upstream is fixed.
+          if jq -e 'any(.[]; .mustPatch)' "$report"; then
+            cached=$(nix eval --raw --no-update-lock-file .#cache-python314-doc.outPath)
+            jq -e --arg p "$cached" 'all(.[]; .fixedOut == $p)' "$report"
+          else
+            nix eval --json --no-update-lock-file .#packages.x86_64-linux \
+              --apply 'p: builtins.hasAttr "cache-python314-doc" p' | grep -Fx false
+          fi
           # Inspect buildEnv's actual input graph for both the default and a
           # Python-inclusive installed composition; do not build entire ISOs.
           while read -r row; do
@@ -42,11 +51,19 @@ jobs:
             explicit=$(jq -r .withPythonSystemPath <<< "$row")
             old=$(jq -r .originalDoc <<< "$row")
             fixed=$(jq -r .fixedDoc <<< "$row")
-            nix derivation show "$explicit" | jq -e --arg p "$fixed" 'to_entries[0].value.inputDrvs | has($p)'
+            # Use direct store references, independent of the changing
+            # `nix derivation show` JSON schema (Nix >=2.33 wraps derivations).
+            references=$(nix-store --query --references "$explicit")
+            grep -Fx "$fixed" <<< "$references"
             if [[ "$old" != "$fixed" ]]; then
               for drv in "$actual" "$explicit"; do
-                nix derivation show "$drv" | jq -e --arg p "$old" 'to_entries[0].value.inputDrvs | has($p) | not'
+                closure=$(nix-store --query --requisites "$drv")
+                if grep -Fx "$old" <<< "$closure"; then
+                  echo "Broken doc derivation remains reachable from $drv" >&2
+                  exit 1
+                fi
               done
             fi
+            echo "Qualified $(jq -r .edition <<< "$row"): $fixed"
           done < <(jq -c '.[]' "$report")
           nix flake check --no-build --no-update-lock-file
