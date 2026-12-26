@@ -105,8 +105,13 @@ in
   systemd.services.nexos-system-backup = {
     description = "Record the NexOS system configuration";
     unitConfig.ConditionPathExists = "/etc/nixos/flake.lock";
+    # Activation must not wait for this opportunistic scan to finish. Retain
+    # stop/start-on-change to replace even an activating old oneshot unit
+    # with the new command on upgrades from releases that block on the lock.
+    restartIfChanged = true;
+    stopIfChanged = true;
     serviceConfig = {
-      Type = "oneshot";
+      Type = "exec";
       ExecStart = "${lib.getExe nexosSystemBackup} scan";
       Nice = 10;
       IOSchedulingClass = "idle";
