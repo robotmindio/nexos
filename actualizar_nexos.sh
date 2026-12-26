@@ -11,6 +11,6 @@ exec nix --extra-experimental-features 'nix-command flakes' \
       pkgs = import flake.inputs.nixpkgs { system = builtins.currentSystem; };
     in pkgs.buildEnv {
       name = "nexos-package-update-tools";
-      paths = [ pkgs.python3 pkgs.git pkgs.gh ];
+      paths = [ pkgs.python3 pkgs.git ];
     }
   ' --command python3 "$script_dir/actualizar_nexos.py" "$@"

@@ -4,7 +4,7 @@
 Uso (sin argumentos):
   ./actualizar_nexos.sh
 
-El launcher proporciona Git, Python y GitHub CLI desde el Nixpkgs fijado.
+El launcher proporciona Git y Python desde el Nixpkgs fijado.
 También se puede ejecutar con python3 actualizar_nexos.py si ya están disponibles.
 
 Localiza robotmindio/nexos por su remoto origin o clona explícitamente stable
@@ -36,7 +36,7 @@ import sys
 import tempfile
 import time
 from datetime import datetime, timezone
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 
@@ -444,50 +444,65 @@ def publish_binary_cache(root):
 
 
 GITHUB_REPO = "robotmindio/nexos"
+STAGING_BRANCH = "release-candidate"
 TRUSTED_MAINTAINERS = {"nez", "robotmindbot"}
 RELEASE_WORKFLOW = ".github/workflows/release-cache.yml"
 RELEASE_JOBS = {"validate", "publish", "cold-client"}
 
 
-def github_api(root, endpoint, *, fields=None, post=False):
-    args = ["gh", "api", "--hostname", "github.com", "--method", "POST" if post else "GET", endpoint]
-    for key, value in (fields or {}).items():
-        args.extend(["-f", f"{key}={value}"])
-    return json.loads(run(args, root, capture=True))
-
-
-def ensure_github_auth(root):
-    if not shutil.which("gh"):
-        raise UpdateError("Falta gh. Ejecuta el launcher ./actualizar_nexos.sh.")
-    try:
-        login = github_api(root, "user")["login"]
-    except subprocess.CalledProcessError:
-        if not sys.stdin.isatty():
-            raise UpdateError("GitHub CLI necesita autenticación inicial; ejecuta el script en una terminal interactiva.")
-        print("Autorización inicial de GitHub CLI (solo una vez)...", flush=True)
-        run(["gh", "auth", "login", "--hostname", "github.com", "--web"], root)
-        login = github_api(root, "user")["login"]
-    if login not in TRUSTED_MAINTAINERS:
-        raise UpdateError(f"La cuenta GitHub {login} no es un publicador autorizado de NexOS.")
+def github_api(root, endpoint, *, fields=None):
+    # Actions evidence for this public repo is accessible without a second
+    # credential. Poll below the unauthenticated API hourly rate limit.
+    url = f"https://api.github.com/{endpoint}"
+    if fields:
+        url += "?" + urlencode(fields)
+    return json.loads(read_url(url, 8 * 1024 * 1024))
 
 
 def exact_run(root, base, head):
     payload = github_api(root, f"repos/{GITHUB_REPO}/actions/runs",
-                         fields={"event": "pull_request_target", "per_page": "100"})
+                         fields={"event": "push", "head_sha": head, "branch": STAGING_BRANCH, "per_page": "100"})
     runs = [r for r in payload["workflow_runs"]
-            if r.get("event") == "pull_request_target"
+            if r.get("event") == "push"
             and r.get("path", "").split("@", 1)[0] == RELEASE_WORKFLOW
-            and r.get("head_sha") == base
-            and r.get("head_branch") == TARGET_BRANCH
+            and r.get("head_sha") == head
+            and r.get("head_branch") == STAGING_BRANCH
             and r.get("display_title") == f"NexOS package candidate {head}"
-            and r.get("actor", {}).get("login") in TRUSTED_MAINTAINERS
-            and r.get("head_repository", {}).get("full_name") == GITHUB_REPO]
+            and (r.get("actor") or {}).get("login") in TRUSTED_MAINTAINERS
+            and (r.get("head_repository") or {}).get("full_name") == GITHUB_REPO]
     return max(runs, key=lambda r: r["id"], default=None)
+
+
+def remote_head(root, branch):
+    ref = f"refs/heads/{branch}"
+    data = run(["git", "ls-remote", "--heads", "origin", ref], root, capture=True)
+    if not data:
+        return None
+    fields = data.split()
+    if len(fields) != 2 or fields[1] != ref or not re.fullmatch(r"[0-9a-f]{40}", fields[0]):
+        raise UpdateError(f"Respuesta Git inesperada para {branch}.")
+    return fields[0]
+
+
+def candidate_base(root):
+    message = run(["git", "log", "-1", "--format=%B"], root, capture=True)
+    entries = re.findall(r"(?m)^NexOS-Base: ([0-9a-f]{40})$", message)
+    return entries[0] if len(entries) == 1 else None
+
+
+def mark_candidate(root, base, message):
+    commit = ["git"]
+    if not git_probe(root, "var", "GIT_AUTHOR_IDENT"):
+        commit.extend(["-c", "user.name=NexOS updater", "-c", "user.email=nexos-updater@localhost"])
+    run(commit + ["commit", "--allow-empty", "-m", message, "-m", f"NexOS-Base: {base}"], root)
+    return run(["git", "rev-parse", "HEAD"], root, capture=True)
 
 
 def verify_completed_run(root, base, head):
     if head == base:
         return
+    if candidate_base(root) != base or remote_head(root, TARGET_BRANCH) != base:
+        raise UpdateError("La base exacta cambió; stable no se modifica.")
     result = exact_run(root, base, head)
     if not result or result.get("status") != "completed" or result.get("conclusion") != "success":
         raise UpdateError("No existe una ejecución exitosa para la candidata exacta; stable no se modifica.")
@@ -503,39 +518,34 @@ def qualify_candidate(root, base, branch):
     if head == base:
         print("No hay cambios de paquetes respecto a stable.", flush=True)
         return head
-    ensure_github_auth(root)
     if not re.fullmatch(r"update/packages-[A-Za-z0-9-]+", branch):
         raise UpdateError("Nombre de rama candidata inválido.")
     urls = git_probe(root, "remote", "get-url", "--push", "--all", "origin")
     if not urls or any(not is_nexos_url(url) for url in urls.splitlines()):
         raise UpdateError("El destino de la candidata no es robotmindio/nexos.")
-    print(f"Enviando candidata {head} a GitHub Actions...", flush=True)
-    run(["git", "push", "--no-follow-tags", "origin", f"{head}:refs/heads/{branch}"], root)
-    endpoint = f"repos/{GITHUB_REPO}/pulls"
-    prs = github_api(root, endpoint, fields={"state": "open", "base": TARGET_BRANCH,
-                                             "head": f"robotmindio:{branch}"})
-    if not prs:
-        pr = github_api(root, endpoint, post=True, fields={"head": branch, "base": TARGET_BRANCH,
-                    "title": f"Update NexOS packages: {head[:12]}",
-                    "body": "Automated exact package candidate. Stable is published only after validation, signed cache preparation and independent cold substitution."})
-    elif len(prs) == 1:
-        pr = prs[0]
-    else:
-        raise UpdateError("Más de un PR para la misma candidata.")
-    if (pr["head"]["sha"] != head or pr["head"]["repo"]["full_name"] != GITHUB_REPO
-            or pr["base"]["ref"] != TARGET_BRANCH or pr["base"]["sha"] != base):
-        raise UpdateError("El PR no coincide con la candidata/base exactas; no se modifica stable.")
-    print(f"PR: {pr['html_url']}", flush=True)
-    result = exact_run(root, base, head)
-    min_attempt = 1
-    if result and result.get("status") == "completed" and result.get("conclusion") != "success":
-        # One explicit rerun per invocation; do not loop failing builds.
-        min_attempt = result.get("run_attempt", 1) + 1
-        run(["gh", "run", "rerun", str(result["id"]), "--repo", GITHUB_REPO], root)
+    if remote_head(root, TARGET_BRANCH) != base:
+        raise UpdateError("stable cambió; vuelve a ejecutar el mismo script.")
+    if candidate_base(root) != base:
+        head = mark_candidate(root, base, "Identify NexOS package candidate")
+    previous = exact_run(root, base, head)
+    if previous and previous.get("status") == "completed" and previous.get("conclusion") != "success":
+        # A new immutable retry commit triggers CI without a second credential.
+        head = mark_candidate(root, base, "Retry NexOS package qualification")
+        previous = None
+    if not previous:
+        # Preserve every candidate on its unique branch. Only the protected
+        # staging ref may be replaced, and only with an exact remote lease.
+        run(["git", "push", "--no-follow-tags", "origin", f"{head}:refs/heads/{branch}"], root)
+        current = remote_head(root, STAGING_BRANCH)
+        if current != head:
+            lease = f"--force-with-lease=refs/heads/{STAGING_BRANCH}:{current or ''}"
+            print(f"Enviando candidata {head} a GitHub Actions...", flush=True)
+            run(["git", "push", "--no-follow-tags", lease, "origin",
+                 f"{head}:refs/heads/{STAGING_BRANCH}"], root)
     deadline = time.monotonic() + 3 * 60 * 60
     while time.monotonic() < deadline:
         result = exact_run(root, base, head)
-        if result and result.get("run_attempt", 1) >= min_attempt:
+        if result:
             print(f"GitHub Actions: {result['status']} — {result['html_url']}", flush=True)
             if result["status"] == "completed":
                 verify_completed_run(root, base, head)
@@ -543,7 +553,7 @@ def qualify_candidate(root, base, branch):
                 return head
         else:
             print("Esperando que GitHub Actions inicie la ejecución exacta...", flush=True)
-        time.sleep(30)
+        time.sleep(90)
     raise UpdateError("Tiempo de espera agotado. Vuelve a ejecutar el mismo script; la candidata se conserva.")
 
 

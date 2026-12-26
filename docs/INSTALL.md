@@ -190,8 +190,8 @@ Maintainers can update the package sources from a repository checkout on Linux:
 
 The command takes no arguments. It requires Nix, network access and GitHub
 credentials with permission to push to this repository. The launcher provides
-Python, Git and GitHub CLI from the checkout's locked Nixpkgs input. If GitHub
-CLI has not been authenticated, the script initiates a one-time browser authorization.
+Python and Git from the checkout's locked Nixpkgs input. No additional GitHub
+API login is required for the public repository's verification results.
 
 The updater fetches `origin/stable` and prepares a separate worktree, preserving
 the original checkout and its local edits. It refreshes all flake inputs, uses
@@ -200,8 +200,8 @@ Nes dotfiles pins where configured. These are the versions available from those
 sources; individual upstream projects may have newer releases. The NexOS Git
 release branch remains `stable`, and `system.stateVersion` stays unchanged.
 
-It pushes the exact package candidate to a temporary branch and opens a pull
-request. A trusted base-branch workflow on standard free GitHub-hosted runners
+It archives the exact package candidate in a unique branch and submits it to
+the protected `release-candidate` staging branch. A workflow on standard free GitHub-hosted runners
 validates the NVIDIA catalog, evaluates the flake, runs tests, prepares the cache
 and verifies an independent cold download with builds disabled. The local
 command waits for these three jobs to pass for the exact base and candidate,
@@ -219,7 +219,8 @@ If stable is unchanged, it resumes the retained candidate. An NVIDIA catalog
 mismatch requires updating the supported PCI IDs from the corresponding driver
 sources; changing only the catalog version labels is insufficient. If a push
 is rejected because stable advanced, retry the same command to rebuild and
-validate against stable; the updater never force-pushes.
+validate against stable; the updater never force-pushes stable. Only the
+protected staging ref uses an exact lease when replacing a previous candidate.
 
 ### Package reuse and optional KWin release cache
 
@@ -248,12 +249,13 @@ only missing paths (deduplicating identical editions), uses both caches as
 substituters, publishes and verifies signatures. A separate fresh runner
 substitutes both outputs with builds disabled, without write credentials.
 
-Release qualification runs on the base branch's trusted workflow, not a
-candidate-provided workflow: it accepts only same-repository package update PRs
-from the designated maintainers, and checks that the exact candidate changes
-only approved pins and corresponding manifest hashes. GitHub Actions runs only
-on package-update PR events, not a schedule; an existing failed run can be
-retried by running the same maintainer command again. The command checks the
+Release qualification runs on the protected `release-candidate` branch: only
+designated maintainers can create or update it, it cannot be deleted, and only
+they can replace it with an exact force-with-lease. The signing environment
+allows only this branch; the guard is taken from the trusted base and verifies
+that the candidate changes only approved pins and corresponding manifest hashes.
+GitHub Actions runs only on staging pushes, not a schedule; an existing failed
+run can be retried by running the same maintainer command again. The command checks the
 exact base/head and successful validation, cache publication and cold-client
 jobs before a non-forced stable push. No signing secret is available to forks
 or arbitrary candidate branches.
