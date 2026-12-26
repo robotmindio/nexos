@@ -6,6 +6,8 @@ let
     name = "nexos-first-shell-${edition}";
     nodes.machine = { pkgs, ... }: {
       imports = [ self.nixosModules.${edition} ];
+      # The test driver and NexOS both provide default hostnames. Use the VM node name explicitly.
+      networking.hostName = "machine";
       users.users.fresh = {
         isNormalUser = true;
         uid = 1000;
