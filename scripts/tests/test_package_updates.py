@@ -224,6 +224,8 @@ class Fixture:
             with patch.dict(os.environ, env, clear=True), \
                     patch.object(updater, "__file__", str(self.base / "script/actualizar_nexos.py")), \
                     patch.object(updater, "run", self.fake_run), \
+                    patch.object(updater, "qualify_candidate", lambda root, base, branch: updater.validate_candidate(root)), \
+                    patch.object(updater, "verify_completed_run", lambda root, base, head: None if head in self.tested_commits else (_ for _ in ()).throw(updater.UpdateError("missing simulated run"))), \
                     patch.object(updater, "read_url", self.fake_read), \
                     patch.object(updater, "urlopen", side_effect=AssertionError("Unexpected real network")), \
                     patch.object(updater.shutil, "which", lambda name: "/simulated/nix" if name == "nix" else original_which(name)), \

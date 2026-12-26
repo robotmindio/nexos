@@ -190,7 +190,8 @@ Maintainers can update the package sources from a repository checkout on Linux:
 
 The command takes no arguments. It requires Nix, network access and GitHub
 credentials with permission to push to this repository. The launcher provides
-Python and Git from the checkout's locked Nixpkgs input.
+Python, Git and GitHub CLI from the checkout's locked Nixpkgs input. If GitHub
+CLI has not been authenticated, the script initiates a one-time browser authorization.
 
 The updater fetches `origin/stable` and prepares a separate worktree, preserving
 the original checkout and its local edits. It refreshes all flake inputs, uses
@@ -199,10 +200,15 @@ Nes dotfiles pins where configured. These are the versions available from those
 sources; individual upstream projects may have newer releases. The NexOS Git
 release branch remains `stable`, and `system.stateVersion` stays unchanged.
 
-It validates the NVIDIA catalog when present, evaluates the flake and runs the
-test suite. After those checks and the configured KWin cache preparation pass, it pushes the candidate commit to `stable`
-using a fast-forward push. Enrolled clients build and apply the updated packages
-during their normal update check. Use [the ISO build script](#build-and-boot-the-live-isos)
+It pushes the exact package candidate to a temporary branch and opens a pull
+request. A trusted base-branch workflow on standard free GitHub-hosted runners
+validates the NVIDIA catalog, evaluates the flake, runs tests, prepares the cache
+and verifies an independent cold download with builds disabled. The local
+command waits for these three jobs to pass for the exact base and candidate,
+then fast-forwards `stable`; it does not compile KWin locally or access the
+Cachix token. With unchanged pins, there is no candidate or build. Enrolled
+clients substitute available binaries and apply the release during their normal
+update check. Use [the ISO build script](#build-and-boot-the-live-isos)
 when you need a new installer image.
 
 If a step fails, the candidate is retained. Run `git pull` in the stable
@@ -235,20 +241,22 @@ desktop editions; all available upstream paths are reused from cache.nixos.org.
 The public managed-signing cache is `https://robotmindio-nexos.cachix.org`,
 with cache.nixos.org as upstream and its public key in `release-cache.json`.
 The scoped read/write token lives in the GitHub Actions environment
-`nexos-release-cache`, never Git or client configuration. The workflow builds
-both locked KWin outputs, deduplicates identical paths, publishes through
-the pinned Cachix CLI and verifies the downstream root signatures. A separate
-fresh runner substitutes both outputs with builds disabled, using official and
-downstream caches, without write credentials.
+`nexos-release-cache`, never Git or client configuration. The publisher first
+checks the signatures for the exact locked KWin outputs and skips compilation
+and upload for already available outputs, even when authenticated. It builds
+only missing paths (deduplicating identical editions), uses both caches as
+substituters, publishes and verifies signatures. A separate fresh runner
+substitutes both outputs with builds disabled, without write credentials.
 
-The package publisher verifies exact remote roots before pushing stable. If
-they are already available, no local credential or compilation is required.
-For a new, uncached candidate, a trusted builder must run
-`python3 actualizar_nexos.py --cache-only` with the scoped token before
-promotion; the publisher refuses to push an uncached candidate without it.
-The CI workflow also runs on stable as a repair/check, but a post-merge run
-alone is not a prepromotion gate. Verify that the exact candidate has been
-cached before merging a change to the compositor or lock file.
+Release qualification runs on the base branch's trusted workflow, not a
+candidate-provided workflow: it accepts only same-repository package update PRs
+from the designated maintainers, and checks that the exact candidate changes
+only approved pins and corresponding manifest hashes. GitHub Actions runs only
+on package-update PR events, not a schedule; an existing failed run can be
+retried by running the same maintainer command again. The command checks the
+exact base/head and successful validation, cache publication and cold-client
+jobs before a non-forced stable push. No signing secret is available to forks
+or arbitrary candidate branches.
 
 First activation adds the public cache and trust key to enrolled clients;
 subsequent updates can substitute the cached paths. No credentials are installed

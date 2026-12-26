@@ -4,7 +4,7 @@
 Uso (sin argumentos):
   ./actualizar_nexos.sh
 
-El launcher proporciona Git y Python desde el Nixpkgs fijado en este checkout.
+El launcher proporciona Git, Python y GitHub CLI desde el Nixpkgs fijado.
 También se puede ejecutar con python3 actualizar_nexos.py si ya están disponibles.
 
 Localiza robotmindio/nexos por su remoto origin o clona explícitamente stable
@@ -13,8 +13,9 @@ Una ejecución interrumpida se reanuda si stable no cambió. Si stable avanzó,
 se conserva la candidata anterior y se prepara una nueva desde stable.
 
 Requiere Git con acceso de escritura al repositorio, Python 3.10+ y Nix con
-acceso a red. Los paquetes provienen de nixos-unstable. Tras evaluar la candidata
-y ejecutar las pruebas, publica el commit comprobado en stable. Cada equipo
+acceso a red. Los paquetes provienen de nixos-unstable. Un workflow de GitHub
+Actions valida la candidata, prepara Cachix y verifica un cliente limpio antes
+de publicar el commit comprobado en stable. No compila localmente los paquetes. Cada equipo
 inscrito aplica los paquetes con su actualizador habitual y conserva su
 stateVersion. Conserva la candidata al fallar,
 en una carpeta <nombre-del-repo>-updates junto al repositorio original.
@@ -33,6 +34,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
@@ -330,9 +332,7 @@ def check_nvidia(root):
     print(f"Catálogo NVIDIA alineado: {selected}", flush=True)
 
 
-def validate_candidate(root):
-    print("Validando el catálogo NVIDIA...", flush=True)
-    check_nvidia(root)
+def prepare_candidate(root):
     update_manifest(root)
     if changed_paths(root):
         print("Cambios de la candidata que se guardarán en el commit:", flush=True)
@@ -344,8 +344,13 @@ def validate_candidate(root):
         run(commit + ["commit", "-m", "Update NexOS package sources"], root)
     if run(["git", "status", "--porcelain"], root, capture=True):
         raise UpdateError("La candidata no está limpia; revisa archivos nuevos antes de comprobarla.")
-    verified_commit = run(["git", "rev-parse", "HEAD"], root, capture=True)
+    return run(["git", "rev-parse", "HEAD"], root, capture=True)
 
+
+def validate_candidate(root):
+    print("Validando el catálogo NVIDIA...", flush=True)
+    check_nvidia(root)
+    verified_commit = prepare_candidate(root)
     print("Evaluando la candidata...", flush=True)
     run(NIX + ["flake", "check", "--no-build", "--no-update-lock-file"], root)
 
@@ -438,7 +443,111 @@ def publish_binary_cache(root):
     return True
 
 
-def publish_candidate(root, verified_commit):
+GITHUB_REPO = "robotmindio/nexos"
+TRUSTED_MAINTAINERS = {"nez", "robotmindbot"}
+RELEASE_WORKFLOW = ".github/workflows/release-cache.yml"
+RELEASE_JOBS = {"validate", "publish", "cold-client"}
+
+
+def github_api(root, endpoint, *, fields=None, post=False):
+    args = ["gh", "api", "--hostname", "github.com", "--method", "POST" if post else "GET", endpoint]
+    for key, value in (fields or {}).items():
+        args.extend(["-f", f"{key}={value}"])
+    return json.loads(run(args, root, capture=True))
+
+
+def ensure_github_auth(root):
+    if not shutil.which("gh"):
+        raise UpdateError("Falta gh. Ejecuta el launcher ./actualizar_nexos.sh.")
+    try:
+        login = github_api(root, "user")["login"]
+    except subprocess.CalledProcessError:
+        if not sys.stdin.isatty():
+            raise UpdateError("GitHub CLI necesita autenticación inicial; ejecuta el script en una terminal interactiva.")
+        print("Autorización inicial de GitHub CLI (solo una vez)...", flush=True)
+        run(["gh", "auth", "login", "--hostname", "github.com", "--web"], root)
+        login = github_api(root, "user")["login"]
+    if login not in TRUSTED_MAINTAINERS:
+        raise UpdateError(f"La cuenta GitHub {login} no es un publicador autorizado de NexOS.")
+
+
+def exact_run(root, base, head):
+    payload = github_api(root, f"repos/{GITHUB_REPO}/actions/runs",
+                         fields={"event": "pull_request_target", "per_page": "100"})
+    runs = [r for r in payload["workflow_runs"]
+            if r.get("event") == "pull_request_target"
+            and r.get("path", "").split("@", 1)[0] == RELEASE_WORKFLOW
+            and r.get("head_sha") == base
+            and r.get("head_branch") == TARGET_BRANCH
+            and r.get("display_title") == f"NexOS package candidate {head}"
+            and r.get("actor", {}).get("login") in TRUSTED_MAINTAINERS
+            and r.get("head_repository", {}).get("full_name") == GITHUB_REPO]
+    return max(runs, key=lambda r: r["id"], default=None)
+
+
+def verify_completed_run(root, base, head):
+    if head == base:
+        return
+    result = exact_run(root, base, head)
+    if not result or result.get("status") != "completed" or result.get("conclusion") != "success":
+        raise UpdateError("No existe una ejecución exitosa para la candidata exacta; stable no se modifica.")
+    jobs = github_api(root, f"repos/{GITHUB_REPO}/actions/runs/{result['id']}/jobs")["jobs"]
+    completed = {j["name"] for j in jobs if j["status"] == "completed" and j["conclusion"] == "success"}
+    if not RELEASE_JOBS <= completed:
+        raise UpdateError("La ejecución no completó validación, publicación y descarga limpia.")
+    return result
+
+
+def qualify_candidate(root, base, branch):
+    head = prepare_candidate(root)
+    if head == base:
+        print("No hay cambios de paquetes respecto a stable.", flush=True)
+        return head
+    ensure_github_auth(root)
+    if not re.fullmatch(r"update/packages-[A-Za-z0-9-]+", branch):
+        raise UpdateError("Nombre de rama candidata inválido.")
+    urls = git_probe(root, "remote", "get-url", "--push", "--all", "origin")
+    if not urls or any(not is_nexos_url(url) for url in urls.splitlines()):
+        raise UpdateError("El destino de la candidata no es robotmindio/nexos.")
+    print(f"Enviando candidata {head} a GitHub Actions...", flush=True)
+    run(["git", "push", "--no-follow-tags", "origin", f"{head}:refs/heads/{branch}"], root)
+    endpoint = f"repos/{GITHUB_REPO}/pulls"
+    prs = github_api(root, endpoint, fields={"state": "open", "base": TARGET_BRANCH,
+                                             "head": f"robotmindio:{branch}"})
+    if not prs:
+        pr = github_api(root, endpoint, post=True, fields={"head": branch, "base": TARGET_BRANCH,
+                    "title": f"Update NexOS packages: {head[:12]}",
+                    "body": "Automated exact package candidate. Stable is published only after validation, signed cache preparation and independent cold substitution."})
+    elif len(prs) == 1:
+        pr = prs[0]
+    else:
+        raise UpdateError("Más de un PR para la misma candidata.")
+    if (pr["head"]["sha"] != head or pr["head"]["repo"]["full_name"] != GITHUB_REPO
+            or pr["base"]["ref"] != TARGET_BRANCH or pr["base"]["sha"] != base):
+        raise UpdateError("El PR no coincide con la candidata/base exactas; no se modifica stable.")
+    print(f"PR: {pr['html_url']}", flush=True)
+    result = exact_run(root, base, head)
+    min_attempt = 1
+    if result and result.get("status") == "completed" and result.get("conclusion") != "success":
+        # One explicit rerun per invocation; do not loop failing builds.
+        min_attempt = result.get("run_attempt", 1) + 1
+        run(["gh", "run", "rerun", str(result["id"]), "--repo", GITHUB_REPO], root)
+    deadline = time.monotonic() + 3 * 60 * 60
+    while time.monotonic() < deadline:
+        result = exact_run(root, base, head)
+        if result and result.get("run_attempt", 1) >= min_attempt:
+            print(f"GitHub Actions: {result['status']} — {result['html_url']}", flush=True)
+            if result["status"] == "completed":
+                verify_completed_run(root, base, head)
+                print("Candidata validada; Cachix y cliente limpio comprobados.", flush=True)
+                return head
+        else:
+            print("Esperando que GitHub Actions inicie la ejecución exacta...", flush=True)
+        time.sleep(30)
+    raise UpdateError("Tiempo de espera agotado. Vuelve a ejecutar el mismo script; la candidata se conserva.")
+
+
+def publish_candidate(root, verified_commit, base):
     if (not isinstance(verified_commit, str) or not re.fullmatch(r"[0-9a-f]{40}", verified_commit)
             or git_probe(root, "rev-parse", "HEAD") != verified_commit
             or git_probe(root, "status", "--porcelain") != ""):
@@ -446,10 +555,12 @@ def publish_candidate(root, verified_commit):
     urls = git_probe(root, "remote", "get-url", "--push", "--all", "origin")
     if not urls or any(not is_nexos_url(url) for url in urls.splitlines()):
         raise UpdateError("El destino de push de origin no es robotmindio/nexos.")
-    publish_binary_cache(root)
+    verify_completed_run(root, base, verified_commit)
+    if verified_commit == base:
+        return
     if (git_probe(root, "rev-parse", "HEAD") != verified_commit
             or git_probe(root, "status", "--porcelain") != ""):
-        raise UpdateError("La candidata cambió durante la preparación de la caché.")
+        raise UpdateError("La candidata cambió durante la comprobación de GitHub Actions.")
     print(f"Publicando {verified_commit} en robotmindio/nexos:{TARGET_BRANCH}...", flush=True)
     try:
         run(["git", "push", "--no-follow-tags", "origin",
@@ -463,6 +574,18 @@ def publish_candidate(root, verified_commit):
 
 
 def main():
+    if sys.argv[1:] == ["--validate-only"]:
+        try:
+            root = known_repository(Path.cwd())
+            if root is None or git_probe(root, "status", "--porcelain") != "":
+                raise UpdateError("Ejecute --validate-only desde un checkout NexOS limpio.")
+            expected = git_probe(root, "rev-parse", "HEAD")
+            if validate_candidate(root) != expected:
+                raise UpdateError("Las pruebas cambiaron el commit en evaluación.")
+            return 0
+        except (UpdateError, subprocess.CalledProcessError, OSError, ValueError) as error:
+            print(f"ERROR: {error}", file=sys.stderr)
+            return 1
     if sys.argv[1:] == ["--cache-only"]:
         try:
             root = known_repository(Path.cwd())
@@ -546,10 +669,10 @@ def main():
             state.pop("verified_commit", None)
             save_state(state_path, state)
         if state["phase"] == "checking":
-            state["verified_commit"] = validate_candidate(root)
+            state["verified_commit"] = qualify_candidate(root, state["base"], state["branch"])
             state["phase"] = "publishing"
             save_state(state_path, state)
-        publish_candidate(root, state["verified_commit"])
+        publish_candidate(root, state["verified_commit"], state["base"])
         state["phase"] = "published"
         save_state(state_path, state)
         return 0

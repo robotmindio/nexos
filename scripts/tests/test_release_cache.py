@@ -48,7 +48,7 @@ class CacheTests(unittest.TestCase):
             return self.fake_run(args, root, capture=capture)
         with patch.object(updater, "run", side_effect=missing_once), \
                 patch.object(updater, "git_probe", side_effect=self.fake_git):
-            updater.publish_candidate(self.root, SHA)
+            updater.publish_binary_cache(self.root)
         self.assertEqual([c[-1] for c in self.calls[:2]],
                          [".#cache-kwin-desktop.outPath", ".#cache-kwin-desktop-nes.outPath"])
         self.assertIn("verify", self.calls[2])
@@ -60,8 +60,7 @@ class CacheTests(unittest.TestCase):
         self.assertIn("extra-trusted-public-keys", self.calls[5])
         self.assertIn(KEY, self.calls[5])
         self.assertNotIn("--recursive", self.calls[5])
-        self.assertEqual(self.calls[6][1], "push")
-        self.assertEqual(len(self.calls), 7)
+        self.assertEqual(len(self.calls), 6)
         self.assertNotIn("fixture-token", str(self.calls))
 
     def test_authenticated_cache_hit_skips_build_and_upload(self):
@@ -97,18 +96,27 @@ class CacheTests(unittest.TestCase):
         with patch.object(updater, "run", side_effect=fail), \
                 patch.object(updater, "git_probe", side_effect=self.fake_git):
             with self.assertRaises(subprocess.CalledProcessError):
-                updater.publish_candidate(self.root, SHA)
+                updater.publish_binary_cache(self.root)
         self.assertFalse(any(c[0] == "git" and c[1] == "push" for c in self.calls))
 
     def test_upload_failure_stops_release(self):
         def fail(args, root, *, capture=False):
             if "verify" in args or "cachix" in args:
+                self.calls.append(args)
                 raise subprocess.CalledProcessError(1, args)
             return self.fake_run(args, root, capture=capture)
         with patch.object(updater, "run", side_effect=fail), \
                 patch.object(updater, "git_probe", side_effect=self.fake_git):
             with self.assertRaises(subprocess.CalledProcessError):
-                updater.publish_candidate(self.root, SHA)
+                updater.publish_binary_cache(self.root)
+        self.assertFalse(any(c[0] == "git" and c[1] == "push" for c in self.calls))
+
+    def test_promotion_fails_without_exact_qualified_run(self):
+        with patch.object(updater, "run", side_effect=self.fake_run), \
+                patch.object(updater, "git_probe", side_effect=self.fake_git), \
+                patch.object(updater, "verify_completed_run", side_effect=updater.UpdateError("no run")):
+            with self.assertRaises(updater.UpdateError):
+                updater.publish_candidate(self.root, SHA, "b" * 40)
         self.assertFalse(any(c[0] == "git" and c[1] == "push" for c in self.calls))
 
     def test_no_token_uses_verified_remote_without_build(self):
@@ -129,7 +137,7 @@ class CacheTests(unittest.TestCase):
                 patch.object(updater, "run", side_effect=missing), \
                 patch.object(updater, "git_probe", side_effect=self.fake_git):
             with self.assertRaises(updater.UpdateError):
-                updater.publish_candidate(self.root, SHA)
+                updater.publish_binary_cache(self.root)
         self.assertFalse(any("build" in c or "push" in c for c in self.calls))
 
     def test_unconfigured_has_no_cache_side_effects(self):
