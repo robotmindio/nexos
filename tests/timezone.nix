@@ -5,6 +5,8 @@ let
     imports = [ self.nixosModules.server ];
     nexos.initialTimeZone = "Asia/Makassar";
     virtualisation.memorySize = 1024;
+    # The test harness disables the switch command for otherwise simple guests.
+    system.switch.enable = true;
   };
 in
 pkgs.testers.runNixOSTest {
@@ -19,6 +21,14 @@ pkgs.testers.runNixOSTest {
     time.timeZone = "Asia/Makassar";
     # Model a deliberate migration from the existing generated declaration.
     specialisation.mutable.configuration.time.timeZone = lib.mkForce null;
+  };
+  nodes.restored = { ... }: {
+    imports = [ self.nixosModules.server ];
+    networking.hostName = "restored";
+    system.switch.enable = true;
+    virtualisation.memorySize = 1024;
+    # Exact standard mechanism used by the generated recovery-settings module.
+    systemd.tmpfiles.rules = [ "L /etc/localtime - - - - /etc/zoneinfo/Asia/Makassar" ];
   };
   testScript = ''
     def check_zone(machine, zone):
@@ -44,5 +54,15 @@ pkgs.testers.runNixOSTest {
     check_zone(fixed, "Asia/Makassar")
     fixed.succeed("timedatectl set-timezone Asia/Jakarta")
     check_zone(fixed, "Asia/Jakarta")
+
+    restored.start()
+    restored.wait_for_unit("multi-user.target")
+    check_zone(restored, "Asia/Makassar")
+    restored.succeed("timedatectl set-timezone Asia/Jakarta")
+    check_zone(restored, "Asia/Jakarta")
+    restored.succeed("/run/current-system/bin/switch-to-configuration test")
+    restored.reboot()
+    restored.wait_for_unit("multi-user.target")
+    check_zone(restored, "Asia/Jakarta")
   '';
 }
