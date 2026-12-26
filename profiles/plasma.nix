@@ -52,6 +52,16 @@ in
     services.displayManager.plasma-login-manager.enable = true;
     programs.firefox.enable = true;
 
+    # The pinned upstream Plasma module has its time.timeZone test inverted:
+    # timedated can actually change the zone only in the null case.
+    security.polkit.extraConfig = lib.mkIf (config.time.timeZone == null) ''
+      polkit.addRule(function(action, subject) {
+        if (action.id == "org.freedesktop.timedate1.set-timezone" && subject.active && subject.local) {
+          return polkit.Result.YES;
+        }
+      });
+    '';
+
     environment.systemPackages = [ pkgs.klassy ] ++ lib.optional (wallpaper != null) breezeWithWallpaper;
 
     environment.etc = {

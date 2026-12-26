@@ -151,6 +151,34 @@ class RecoveryValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(RECOVERY.BackupError, "keyMap"):
             RECOVERY.portable_setup({"keyMap": 'dvorak"; imports = [ ./other.nix ];'})
 
+    def test_effective_timezone_overrides_stale_install_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            etc = Path(directory)
+            zoneinfo = etc / "zoneinfo"
+            (zoneinfo / "Asia").mkdir(parents=True)
+            for name in ("Makassar", "Jakarta"):
+                (zoneinfo / "Asia" / name).write_bytes(b"TZif")
+            localtime = etc / "localtime"
+            static = {"timeZone": "America/Lima", "defaultLocale": "en_US.UTF-8"}
+            localtime.symlink_to(zoneinfo / "Asia/Makassar")
+            self.assertEqual(RECOVERY.effective_setup(static, localtime, zoneinfo),
+                             {"timeZone": "Asia/Makassar", "defaultLocale": "en_US.UTF-8"})
+            localtime.unlink()
+            localtime.symlink_to("zoneinfo/Asia/Jakarta")
+            self.assertEqual(RECOVERY.effective_setup({}, localtime, zoneinfo), {"timeZone": "Asia/Jakarta"})
+            localtime.unlink()
+            bad = zoneinfo / "invalid"
+            bad.write_bytes(b"not a zone")
+            localtime.symlink_to(bad)
+            self.assertEqual(RECOVERY.effective_setup(static, localtime, zoneinfo), static)
+            localtime.unlink()
+            localtime.symlink_to(etc / "outside")
+            self.assertEqual(RECOVERY.effective_setup(static, localtime, zoneinfo), static)
+            localtime.unlink()
+            self.assertEqual(RECOVERY.effective_setup({}, localtime, zoneinfo), {"timeZone": "UTC"})
+            localtime.write_bytes(b"TZif")
+            self.assertEqual(RECOVERY.effective_setup({}, localtime, zoneinfo), {})
+
     def test_locks_are_skipped_only_for_reads_on_a_read_only_mount(self):
         with tempfile.TemporaryDirectory() as directory:
             config = {"repository": directory, "password": PASSWORD}

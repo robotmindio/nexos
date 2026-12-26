@@ -38,6 +38,9 @@ in
       calamares-nixos-extensions = prev.calamares-nixos-extensions.overrideAttrs (old: {
         patches = (old.patches or [ ]) ++ [ ./calamares-nexos.patch ];
         postPatch = (old.postPatch or "") + ''
+          # The installer selects an initial zone, not an administrator-managed pin.
+          substituteInPlace modules/nixos/main.py \
+            --replace-fail '  time.timeZone = "@@timezone@@";' '  nexos.initialTimeZone = "@@timezone@@";'
           substituteInPlace config/settings.conf \
             --replace-fail '  - packagechooser' "" \
             --replace-fail '  - notesqml@unfree' "" \
