@@ -162,8 +162,10 @@
       };
 
       packages.${system} = rec {
-        # Canonical installed closures (not host-specific configurations or ISO images).
-        inherit (installedClosures) server desktop server-nes desktop-nes;
+        # Only the expensive downstream compositor needs the optional
+        # release cache. NixOS provides the other upstream build results.
+        cache-kwin-desktop = desktop.pkgs.kdePackages.kwin;
+        cache-kwin-desktop-nes = desktopNes.pkgs.kdePackages.kwin;
         nexos-recovery = nixpkgs.legacyPackages.${system}.callPackage ./profiles/recovery-package.nix { };
         nexos-workspaces = nixpkgs.legacyPackages.${system}.callPackage ./profiles/workspaces-runtime.nix { };
         nexos-workspaces-ui = nixpkgs.legacyPackages.${system}.callPackage ./profiles/workspaces-ui {

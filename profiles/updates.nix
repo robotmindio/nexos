@@ -79,10 +79,9 @@ let
   '';
 in
 {
-  # Append to the normal upstream cache / trust configuration, never disable
-  # signature verification. Only public release metadata is installed.
+  # Only public metadata is installed. Preserve the NixOS upstream key/cache.
   nix.settings = lib.mkIf (cache != null) {
-    extra-substituters = [ cache.url ];
+    extra-substituters = [ "https://${cache.name}.cachix.org" ];
     extra-trusted-public-keys = [ cache.publicKey ];
   };
 

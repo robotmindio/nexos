@@ -1,10 +1,9 @@
-"""Release gate/argument tests; Nix transport is exercised separately."""
+"""Exercise the narrow Cachix release gate (simulated network/build calls)."""
 import importlib.util
 import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -12,105 +11,91 @@ from unittest.mock import patch
 spec = importlib.util.spec_from_file_location("updater", Path(__file__).resolve().parents[2] / "actualizar_nexos.py")
 updater = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(updater)
+KEY = "nexos-test-1:" + "A" * 43 + "="
+PATH = "/nix/store/" + "a" * 32 + "-kwin"
+SHA = "a" * 40
 
-KEY = "nexos-cache-1:" + "A" * 43 + "="
-URL = "https://cache.example.invalid"
-COMMIT = "a" * 40
 
-
-class ReleaseCacheTests(unittest.TestCase):
+class CacheTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        base = Path(self.temp.name)
-        self.root = base / "checkout"
-        self.root.mkdir()
-        self.key = base / "signing-key"
-        self.key.write_text("test key fixture")
-        self.key.chmod(0o600)
+        self.root = Path(self.temp.name)
         self.config = self.root / "release-cache.json"
-        self.config.write_text(json.dumps({"url": URL, "publicKey": KEY}))
-        env = patch.dict(os.environ, {"NEXOS_CACHE_WRITE_URL": "file:///srv/nexos-cache",
-                                      "NEXOS_CACHE_SIGNING_KEY_FILE": str(self.key)})
+        self.config.write_text(json.dumps({"name": "nexos-test", "publicKey": KEY}))
+        self.calls = []
+        env = patch.dict(os.environ, {"CACHIX_AUTH_TOKEN": "fixture-token"})
         env.start()
         self.addCleanup(env.stop)
-        self.calls = []
-        self.mock_key = patch.object(updater.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, KEY))
-        self.mock_key.start()
-        self.addCleanup(self.mock_key.stop)
 
-    def run_command(self, args, root, *, capture=False):
+    def fake_run(self, args, root, *, capture=False):
         self.calls.append(args)
         if "build" in args:
-            return "/nix/store/" + "a" * 32 + "-" + args[-1][2:]
+            return PATH
 
-    def test_all_flavors_then_copy_then_verify_then_push(self):
-        with patch.object(updater, "run", side_effect=self.run_command), \
-                patch.object(updater, "git_probe", side_effect=lambda root, *args:
-                             COMMIT if args[:1] == ("rev-parse",) else
-                             updater.REPOSITORY_URL if args[:1] == ("remote",) else ""):
-            updater.publish_candidate(self.root, COMMIT)
-        self.assertEqual([c[-1] for c in self.calls[:4]], [".#" + f for f in updater.FLAVORS])
-        self.assertEqual(len(self.calls), 7)
-        self.assertIn("copy", self.calls[4])
-        self.assertIn("secret-key=", self.calls[4][self.calls[4].index("--to") + 1])
-        self.assertIn("--recursive", self.calls[5])
-        self.assertIn("--sigs-needed", self.calls[5])
-        self.assertIn(KEY, self.calls[5])
-        self.assertIn(URL, self.calls[5])
-        self.assertEqual(self.calls[6][1], "push")
-        self.assertEqual(self.calls[4][-4:], self.calls[5][-4:])
+    def fake_git(self, root, *args):
+        if args[0] == "rev-parse":
+            return SHA
+        if args[0] == "remote":
+            return updater.REPOSITORY_URL
+        return ""
 
-    def test_verify_failure_prevents_push(self):
+    def test_only_kwin_and_dedup_then_remote_verification_before_push(self):
+        with patch.object(updater, "run", side_effect=self.fake_run), \
+                patch.object(updater, "git_probe", side_effect=self.fake_git):
+            updater.publish_candidate(self.root, SHA)
+        self.assertEqual([c[-1] for c in self.calls[:2]],
+                         [".#cache-kwin-desktop", ".#cache-kwin-desktop-nes"])
+        self.assertEqual(self.calls[2][-4:], ["cachix", "push", "nexos-test", PATH])
+        self.assertIn("https://nexos-test.cachix.org", self.calls[3])
+        self.assertIn("extra-trusted-public-keys", self.calls[3])
+        self.assertIn(KEY, self.calls[3])
+        self.assertIn("--recursive", self.calls[3])
+        self.assertEqual(self.calls[4][1], "push")
+        self.assertEqual(len(self.calls), 5)
+        self.assertNotIn("fixture-token", str(self.calls))
+
+    def test_verify_failure_stops_release(self):
         def fail(args, root, *, capture=False):
             if "verify" in args:
                 raise subprocess.CalledProcessError(2, args)
-            return self.run_command(args, root, capture=capture)
+            return self.fake_run(args, root, capture=capture)
         with patch.object(updater, "run", side_effect=fail), \
-                patch.object(updater, "git_probe", side_effect=lambda root, *args:
-                             COMMIT if args[:1] == ("rev-parse",) else
-                             updater.REPOSITORY_URL if args[:1] == ("remote",) else ""):
+                patch.object(updater, "git_probe", side_effect=self.fake_git):
             with self.assertRaises(subprocess.CalledProcessError):
-                updater.publish_candidate(self.root, COMMIT)
-        self.assertFalse(any("push" in c for c in self.calls))
+                updater.publish_candidate(self.root, SHA)
+        self.assertFalse(any(c[0] == "git" and c[1] == "push" for c in self.calls))
 
-    def test_wrong_key_rejected_before_build(self):
-        with patch.object(updater.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "wrong")), \
-                patch.object(updater, "run", side_effect=self.run_command):
+    def test_upload_failure_stops_release(self):
+        def fail(args, root, *, capture=False):
+            if "cachix" in args:
+                raise subprocess.CalledProcessError(1, args)
+            return self.fake_run(args, root, capture=capture)
+        with patch.object(updater, "run", side_effect=fail), \
+                patch.object(updater, "git_probe", side_effect=self.fake_git):
+            with self.assertRaises(subprocess.CalledProcessError):
+                updater.publish_candidate(self.root, SHA)
+        self.assertFalse(any(c[0] == "git" and c[1] == "push" for c in self.calls))
+
+    def test_missing_token_fails_before_build(self):
+        with patch.dict(os.environ, {"CACHIX_AUTH_TOKEN": ""}), \
+                patch.object(updater, "run", side_effect=self.fake_run):
             with self.assertRaises(updater.UpdateError):
                 updater.publish_binary_cache(self.root)
-        self.assertEqual([], self.calls)
+        self.assertEqual(self.calls, [])
 
-    def test_no_secret_rejected(self):
-        with patch.dict(os.environ, {"NEXOS_CACHE_SIGNING_KEY_FILE": ""}), \
-                patch.object(updater, "run", side_effect=self.run_command):
-            with self.assertRaises(updater.UpdateError):
-                updater.publish_binary_cache(self.root)
-        self.assertEqual([], self.calls)
-
-    def test_unconfigured_is_explicitly_not_cached(self):
+    def test_unconfigured_has_no_cache_side_effects(self):
         self.config.write_text("null")
-        with patch.object(updater, "run", side_effect=self.run_command):
-            updater.publish_binary_cache(self.root)
-        self.assertEqual([], self.calls)
+        with patch.object(updater, "run", side_effect=self.fake_run):
+            self.assertFalse(updater.publish_binary_cache(self.root))
+        self.assertEqual(self.calls, [])
 
-    def test_cache_only_does_not_push(self):
-        with patch.object(sys, "argv", ["actualizar_nexos.py", "--cache-only"]), \
-                patch.object(updater, "known_repository", return_value=self.root), \
-                patch.object(updater, "git_probe", side_effect=lambda root, *args:
-                             COMMIT if args[:1] == ("rev-parse",) else ""), \
-                patch.object(updater, "run", return_value=COMMIT) as run, \
-                patch.object(updater, "publish_binary_cache", return_value=True) as publish:
-            self.assertEqual(updater.main(), 0)
-        publish.assert_called_once_with(self.root)
-        self.assertFalse(any("push" in call.args[0] for call in run.call_args_list))
-
-    def test_credential_url_rejected(self):
-        self.config.write_text(json.dumps({"url": "https://user:pass@cache.example.invalid", "publicKey": KEY}))
-        with patch.object(updater, "run", side_effect=self.run_command):
+    def test_invalid_cache_name_rejected(self):
+        self.config.write_text(json.dumps({"name": "evil.example/path", "publicKey": KEY}))
+        with patch.object(updater, "run", side_effect=self.fake_run):
             with self.assertRaises(updater.UpdateError):
                 updater.publish_binary_cache(self.root)
-        self.assertEqual([], self.calls)
+        self.assertEqual(self.calls, [])
 
 
 if __name__ == "__main__":
