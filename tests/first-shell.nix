@@ -4,6 +4,8 @@ let
   editions = [ "server" "desktop" "server-nes" "desktop-nes" ];
   test = edition: pkgs.testers.runNixOSTest {
     name = "nexos-first-shell-${edition}";
+    # Allow the guest to evaluate the production Plasma overlays.
+    node.pkgsReadOnly = false;
     nodes.machine = { pkgs, ... }: {
       imports = [ self.nixosModules.${edition} ];
       # The test driver and NexOS both provide default hostnames. Use the VM node name explicitly.
