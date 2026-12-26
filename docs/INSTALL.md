@@ -200,16 +200,16 @@ Nes dotfiles pins where configured. These are the versions available from those
 sources; individual upstream projects may have newer releases. The NexOS Git
 release branch remains `stable`, and `system.stateVersion` stays unchanged.
 
-It archives the exact package candidate in a unique branch and submits it to
-the protected `release-candidate` staging branch. A workflow on standard free GitHub-hosted runners
-validates the NVIDIA catalog, evaluates the flake, runs tests, prepares the cache
-and verifies an independent cold download with builds disabled. The local
-command waits for these three jobs to pass for the exact base and candidate,
-then fast-forwards `stable`; it does not compile KWin locally or access the
-Cachix token. With unchanged pins, there is no candidate or build. Enrolled
-clients substitute available binaries and apply the release during their normal
-update check. Use [the ISO build script](#build-and-boot-the-live-isos)
-when you need a new installer image.
+It validates the NVIDIA catalog, evaluates the flake without building it,
+runs the existing tests and fast-forwards the candidate to `stable`. Standard
+free GitHub-hosted runners then prepare Cachix and independently verify a cold
+download with builds disabled. The command waits for those two jobs to finish
+successfully for the exact published commit; it does not compile KWin locally
+or need a Cachix token. This direct publication mode assumes a development
+fleet: until the cache workflow is successful, a client may still need to
+compile missing packages locally. Wait for the confirmation before updating
+the test machine. With unchanged pins the script makes no new commit or build.
+Use [the ISO build script](#build-and-boot-the-live-isos) for new installer images.
 
 If a step fails, the candidate is retained. Run `git pull` in the stable
 checkout and then run the same command again. If remote stable has changed,
@@ -219,8 +219,9 @@ If stable is unchanged, it resumes the retained candidate. An NVIDIA catalog
 mismatch requires updating the supported PCI IDs from the corresponding driver
 sources; changing only the catalog version labels is insufficient. If a push
 is rejected because stable advanced, retry the same command to rebuild and
-validate against stable; the updater never force-pushes stable. Only the
-protected staging ref uses an exact lease when replacing a previous candidate.
+validate against stable; the updater never force-pushes. If the push succeeded
+but waiting for Actions was interrupted, run the command again to resume
+waiting for that exact stable commit without pushing or downloading again.
 
 ### Package reuse and optional KWin release cache
 
@@ -249,16 +250,12 @@ only missing paths (deduplicating identical editions), uses both caches as
 substituters, publishes and verifies signatures. A separate fresh runner
 substitutes both outputs with builds disabled, without write credentials.
 
-Release qualification runs on the protected `release-candidate` branch: only
-designated maintainers can create or update it, it cannot be deleted, and only
-they can replace it with an exact force-with-lease. The signing environment
-allows only this branch; the guard is taken from the trusted base and verifies
-that the candidate changes only approved pins and corresponding manifest hashes.
-GitHub Actions runs only on staging pushes, not a schedule; an existing failed
-run can be retried by running the same maintainer command again. The command checks the
-exact base/head and successful validation, cache publication and cold-client
-jobs before a non-forced stable push. No signing secret is available to forks
-or arbitrary candidate branches.
+The workflow runs only on pushes to `stable`, not on a schedule. It first
+checks the exact KWin outputs, compiles only missing paths, and checks an
+independent client download. The package updater checks the exact stable SHA,
+workflow identity and both successful jobs. A failed cache run is reported as
+a published development release with a cache not yet confirmed, not as success.
+No signing token is passed through the local maintainer script or the client.
 
 First activation adds the public cache and trust key to enrolled clients;
 subsequent updates can substitute the cached paths. No credentials are installed

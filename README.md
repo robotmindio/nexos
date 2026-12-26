@@ -12,6 +12,6 @@ The guided installer enables automatic updates. If an update prevents startup, y
 
 ## Maintainer updates
 
-From a repository checkout, run `./actualizar_nexos.sh` to prepare package updates, qualify and cache them on free GitHub-hosted runners, then publish to `stable`. Requires Nix and GitHub write access; no arguments or local compiler/cache token are needed. [Package update workflow](docs/INSTALL.md#update-release-packages)
+From a repository checkout, run `./actualizar_nexos.sh` to prepare and validate package updates, push to `stable` and await cache publication on free GitHub-hosted runners. Requires Nix and GitHub write access; no arguments or local compiler/cache token are needed. [Package update workflow](docs/INSTALL.md#update-release-packages)
 
 [Roadmap](docs/VISION.md) · [Contributing](AGENTS.md)

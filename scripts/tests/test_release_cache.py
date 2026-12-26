@@ -111,14 +111,6 @@ class CacheTests(unittest.TestCase):
                 updater.publish_binary_cache(self.root)
         self.assertFalse(any(c[0] == "git" and c[1] == "push" for c in self.calls))
 
-    def test_promotion_fails_without_exact_qualified_run(self):
-        with patch.object(updater, "run", side_effect=self.fake_run), \
-                patch.object(updater, "git_probe", side_effect=self.fake_git), \
-                patch.object(updater, "verify_completed_run", side_effect=updater.UpdateError("no run")):
-            with self.assertRaises(updater.UpdateError):
-                updater.publish_candidate(self.root, SHA, "b" * 40)
-        self.assertFalse(any(c[0] == "git" and c[1] == "push" for c in self.calls))
-
     def test_no_token_uses_verified_remote_without_build(self):
         with patch.dict(os.environ, {"CACHIX_AUTH_TOKEN": ""}), \
                 patch.object(updater, "run", side_effect=self.fake_run):

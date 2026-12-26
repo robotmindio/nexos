@@ -13,9 +13,9 @@ Una ejecución interrumpida se reanuda si stable no cambió. Si stable avanzó,
 se conserva la candidata anterior y se prepara una nueva desde stable.
 
 Requiere Git con acceso de escritura al repositorio, Python 3.10+ y Nix con
-acceso a red. Los paquetes provienen de nixos-unstable. Un workflow de GitHub
-Actions valida la candidata, prepara Cachix y verifica un cliente limpio antes
-de publicar el commit comprobado en stable. No compila localmente los paquetes. Cada equipo
+acceso a red. Los paquetes provienen de nixos-unstable. Se valida la candidata y se publica en stable. Un workflow de GitHub Actions
+prepara Cachix y verifica un cliente limpio; el comando espera su resultado.
+No compila KWin localmente. Cada equipo
 inscrito aplica los paquetes con su actualizador habitual y conserva su
 stateVersion. Conserva la candidata al fallar,
 en una carpeta <nombre-del-repo>-updates junto al repositorio original.
@@ -158,7 +158,7 @@ def load_pending_state(path):
         return None
     if state.get("phase") == "published":
         return None
-    if state.get("phase") not in ("preparing", "checking", "publishing"):
+    if state.get("phase") not in ("preparing", "checking", "publishing", "waiting-cache"):
         raise UpdateError(f"Fase de actualización desconocida: {path}")
     repo, root = Path(state["repo"]).resolve(), Path(state["worktree"]).resolve()
     branch, base = state["branch"], state["base"]
@@ -444,117 +444,60 @@ def publish_binary_cache(root):
 
 
 GITHUB_REPO = "robotmindio/nexos"
-STAGING_BRANCH = "release-candidate"
-TRUSTED_MAINTAINERS = {"nez", "robotmindbot"}
 RELEASE_WORKFLOW = ".github/workflows/release-cache.yml"
-RELEASE_JOBS = {"validate", "publish", "cold-client"}
+RELEASE_JOBS = {"publish", "cold-client"}
 
 
 def github_api(root, endpoint, *, fields=None):
-    # Actions evidence for this public repo is accessible without a second
-    # credential. Poll below the unauthenticated API hourly rate limit.
+    # The public repo exposes workflow results without additional credentials.
     url = f"https://api.github.com/{endpoint}"
     if fields:
         url += "?" + urlencode(fields)
     return json.loads(read_url(url, 8 * 1024 * 1024))
 
 
-def exact_run(root, base, head):
+def exact_run(root, head):
     payload = github_api(root, f"repos/{GITHUB_REPO}/actions/runs",
-                         fields={"event": "push", "head_sha": head, "branch": STAGING_BRANCH, "per_page": "100"})
+                         fields={"event": "push", "head_sha": head,
+                                 "branch": TARGET_BRANCH, "per_page": "100"})
     runs = [r for r in payload["workflow_runs"]
             if r.get("event") == "push"
             and r.get("path", "").split("@", 1)[0] == RELEASE_WORKFLOW
             and r.get("head_sha") == head
-            and r.get("head_branch") == STAGING_BRANCH
-            and r.get("display_title") == f"NexOS package candidate {head}"
-            and (r.get("actor") or {}).get("login") in TRUSTED_MAINTAINERS
+            and r.get("head_branch") == TARGET_BRANCH
             and (r.get("head_repository") or {}).get("full_name") == GITHUB_REPO]
     return max(runs, key=lambda r: r["id"], default=None)
 
 
-def remote_head(root, branch):
-    ref = f"refs/heads/{branch}"
-    data = run(["git", "ls-remote", "--heads", "origin", ref], root, capture=True)
-    if not data:
-        return None
-    fields = data.split()
-    if len(fields) != 2 or fields[1] != ref or not re.fullmatch(r"[0-9a-f]{40}", fields[0]):
-        raise UpdateError(f"Respuesta Git inesperada para {branch}.")
-    return fields[0]
-
-
-def candidate_base(root):
-    message = run(["git", "log", "-1", "--format=%B"], root, capture=True)
-    entries = re.findall(r"(?m)^NexOS-Base: ([0-9a-f]{40})$", message)
-    return entries[0] if len(entries) == 1 else None
-
-
-def mark_candidate(root, base, message):
-    commit = ["git"]
-    if not git_probe(root, "var", "GIT_AUTHOR_IDENT"):
-        commit.extend(["-c", "user.name=NexOS updater", "-c", "user.email=nexos-updater@localhost"])
-    run(commit + ["commit", "--allow-empty", "-m", message, "-m", f"NexOS-Base: {base}"], root)
-    return run(["git", "rev-parse", "HEAD"], root, capture=True)
-
-
-def verify_completed_run(root, base, head):
-    if head == base:
-        return
-    if candidate_base(root) != base or remote_head(root, TARGET_BRANCH) != base:
-        raise UpdateError("La base exacta cambió; stable no se modifica.")
-    result = exact_run(root, base, head)
-    if not result or result.get("status") != "completed" or result.get("conclusion") != "success":
-        raise UpdateError("No existe una ejecución exitosa para la candidata exacta; stable no se modifica.")
+def verify_completed_run(root, head, result):
+    if (not result or result.get("status") != "completed"
+            or result.get("conclusion") != "success" or result.get("head_sha") != head):
+        raise UpdateError(f"stable ya contiene {head}, pero GitHub Actions no ha confirmado la caché. "
+                          f"Revisa {(result or {}).get('html_url', 'https://github.com/robotmindio/nexos/actions')}.")
     jobs = github_api(root, f"repos/{GITHUB_REPO}/actions/runs/{result['id']}/jobs")["jobs"]
     completed = {j["name"] for j in jobs if j["status"] == "completed" and j["conclusion"] == "success"}
     if not RELEASE_JOBS <= completed:
-        raise UpdateError("La ejecución no completó validación, publicación y descarga limpia.")
+        raise UpdateError("La ejecución no confirmó publicación y descarga limpia.")
     return result
 
 
-def qualify_candidate(root, base, branch):
-    head = prepare_candidate(root)
-    if head == base:
-        print("No hay cambios de paquetes respecto a stable.", flush=True)
-        return head
-    if not re.fullmatch(r"update/packages-[A-Za-z0-9-]+", branch):
-        raise UpdateError("Nombre de rama candidata inválido.")
-    urls = git_probe(root, "remote", "get-url", "--push", "--all", "origin")
-    if not urls or any(not is_nexos_url(url) for url in urls.splitlines()):
-        raise UpdateError("El destino de la candidata no es robotmindio/nexos.")
-    if remote_head(root, TARGET_BRANCH) != base:
-        raise UpdateError("stable cambió; vuelve a ejecutar el mismo script.")
-    if candidate_base(root) != base:
-        head = mark_candidate(root, base, "Identify NexOS package candidate")
-    previous = exact_run(root, base, head)
-    if previous and previous.get("status") == "completed" and previous.get("conclusion") != "success":
-        # A new immutable retry commit triggers CI without a second credential.
-        head = mark_candidate(root, base, "Retry NexOS package qualification")
-        previous = None
-    if not previous:
-        # Preserve every candidate on its unique branch. Only the protected
-        # staging ref may be replaced, and only with an exact remote lease.
-        run(["git", "push", "--no-follow-tags", "origin", f"{head}:refs/heads/{branch}"], root)
-        current = remote_head(root, STAGING_BRANCH)
-        if current != head:
-            lease = f"--force-with-lease=refs/heads/{STAGING_BRANCH}:{current or ''}"
-            print(f"Enviando candidata {head} a GitHub Actions...", flush=True)
-            run(["git", "push", "--no-follow-tags", lease, "origin",
-                 f"{head}:refs/heads/{STAGING_BRANCH}"], root)
-    deadline = time.monotonic() + 3 * 60 * 60
+def wait_for_release_cache(root, head):
+    deadline = time.monotonic() + 2 * 60 * 60
+    startup_deadline = time.monotonic() + 5 * 60
     while time.monotonic() < deadline:
-        result = exact_run(root, base, head)
+        result = exact_run(root, head)
         if result:
             print(f"GitHub Actions: {result['status']} — {result['html_url']}", flush=True)
             if result["status"] == "completed":
-                verify_completed_run(root, base, head)
-                print("Candidata validada; Cachix y cliente limpio comprobados.", flush=True)
-                return head
+                verify_completed_run(root, head, result)
+                print(f"Cachix y cliente limpio comprobados para {head}.", flush=True)
+                return
+        elif time.monotonic() >= startup_deadline:
+            raise UpdateError(f"No arrancó GitHub Actions para {head}; stable está publicado pero la caché no está confirmada.")
         else:
-            print("Esperando que GitHub Actions inicie la ejecución exacta...", flush=True)
+            print("Esperando a GitHub Actions para el commit publicado...", flush=True)
         time.sleep(90)
-    raise UpdateError("Tiempo de espera agotado. Vuelve a ejecutar el mismo script; la candidata se conserva.")
+    raise UpdateError("Tiempo de espera agotado. Ejecuta de nuevo el mismo script para consultar la caché; no se repite el push.")
 
 
 def publish_candidate(root, verified_commit, base):
@@ -565,12 +508,12 @@ def publish_candidate(root, verified_commit, base):
     urls = git_probe(root, "remote", "get-url", "--push", "--all", "origin")
     if not urls or any(not is_nexos_url(url) for url in urls.splitlines()):
         raise UpdateError("El destino de push de origin no es robotmindio/nexos.")
-    verify_completed_run(root, base, verified_commit)
     if verified_commit == base:
+        print("No hay cambios de paquetes respecto a stable.", flush=True)
         return
     if (git_probe(root, "rev-parse", "HEAD") != verified_commit
             or git_probe(root, "status", "--porcelain") != ""):
-        raise UpdateError("La candidata cambió durante la comprobación de GitHub Actions.")
+        raise UpdateError("La candidata cambió antes de la publicación.")
     print(f"Publicando {verified_commit} en robotmindio/nexos:{TARGET_BRANCH}...", flush=True)
     try:
         run(["git", "push", "--no-follow-tags", "origin",
@@ -638,6 +581,14 @@ def main():
         print(f"Repositorio detectado: {repo}\nRama de NexOS: {TARGET_BRANCH}", flush=True)
         run(["git", "fetch", "origin", f"refs/heads/{TARGET_BRANCH}"], repo)
         base = run(["git", "rev-parse", "FETCH_HEAD"], repo, capture=True)
+        if state is not None and state["phase"] in ("publishing", "waiting-cache") and state.get("verified_commit") == base:
+            # The previous push may have succeeded before the local state was saved.
+            state["phase"] = "waiting-cache"
+            save_state(state_path, state)
+            wait_for_release_cache(root, base)
+            state["phase"] = "published"
+            save_state(state_path, state)
+            return 0
         if state is not None and state["base"] != base:
             # A retained candidate may contain outdated tests or user edits.
             # Keep it intact; regenerate and validate against the current release.
@@ -679,10 +630,16 @@ def main():
             state.pop("verified_commit", None)
             save_state(state_path, state)
         if state["phase"] == "checking":
-            state["verified_commit"] = qualify_candidate(root, state["base"], state["branch"])
+            if not changed_paths(root) and git_probe(root, "rev-parse", "HEAD") == state["base"] and git_probe(root, "status", "--porcelain") == "":
+                state["verified_commit"] = state["base"]
+            else:
+                state["verified_commit"] = validate_candidate(root)
             state["phase"] = "publishing"
             save_state(state_path, state)
         publish_candidate(root, state["verified_commit"], state["base"])
+        state["phase"] = "waiting-cache"
+        save_state(state_path, state)
+        wait_for_release_cache(root, state["verified_commit"])
         state["phase"] = "published"
         save_state(state_path, state)
         return 0
