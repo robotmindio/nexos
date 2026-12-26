@@ -759,7 +759,8 @@ def public_labels(files):
     return labels
 
 
-def acquire_lock(path, inherited):
+def acquire_lock(path, inherited, *, skip_if_busy=False):
+    """Return the exclusive lock, or None for an opportunistic scan during contention."""
     if inherited:
         descriptor = 9
         info = os.fstat(descriptor)
@@ -769,10 +770,19 @@ def acquire_lock(path, inherited):
         fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
         return descriptor
     descriptor = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-    if not stat.S_ISREG(os.fstat(descriptor).st_mode) or not owned(os.fstat(descriptor)):
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or not owned(info):
+            raise BackupError("The update lock path is unsafe.")
+        fcntl.flock(descriptor, fcntl.LOCK_EX | (fcntl.LOCK_NB if skip_if_busy else 0))
+    except BlockingIOError:
         os.close(descriptor)
-        raise BackupError("The update lock path is unsafe.")
-    fcntl.flock(descriptor, fcntl.LOCK_EX)
+        if skip_if_busy:
+            return None
+        raise
+    except BaseException:
+        os.close(descriptor)
+        raise
     return descriptor
 
 
@@ -815,7 +825,14 @@ def main(argv=None):
     if os.geteuid() != 0:
         raise BackupError("Administrator authorization is required for system backups.")
     os.umask(0o077)
-    descriptor = acquire_lock(paths.lock, inherited=command.startswith("_"))
+    # A scheduled scan is opportunistic, not an update prerequisite. Activation
+    # may start its systemd unit while update-nexos holds this very lock.
+    # Internal transaction commands and explicit backup operations must still
+    # acquire the lock and report every real backup error.
+    descriptor = acquire_lock(paths.lock, inherited=command.startswith("_"), skip_if_busy=command == "scan")
+    if descriptor is None:
+        print("Scheduled system backup scan deferred: another NexOS operation holds the update lock; the timer will retry.")
+        return
     try:
         history = History(paths)
         had_pending = history.state["pending"] is not None
