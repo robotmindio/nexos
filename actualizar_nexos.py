@@ -386,36 +386,43 @@ def publish_binary_cache(root):
             or not re.fullmatch(r"[A-Za-z0-9_.-]+:[A-Za-z0-9+/]{43}=", key)):
         raise UpdateError("Nombre o clave pública de Cachix inválidos.")
     url = f"https://{name}.cachix.org"
-    if not os.environ.get("CACHIX_AUTH_TOKEN"):
-        # A maintainer need not have credentials when CI already published
-        # the exact locked derivations. Do not compile or push an uncached release.
-        outputs = set()
-        for target in CACHE_TARGETS:
-            path = run(NIX + ["eval", "--raw", "--no-update-lock-file",
-                              f".#{target}.outPath"], root, capture=True)
-            if not path or not re.fullmatch(r"/nix/store/[a-z0-9]{32}-[^/\s]+", path):
-                raise UpdateError(f"Salida inválida de {target}.")
-            outputs.add(path)
+    # Resolve exact paths before doing any build, even on an authenticated
+    # publisher. Both editions currently share a derivation.
+    targets = {}
+    for target in CACHE_TARGETS:
+        path = run(NIX + ["eval", "--raw", "--no-update-lock-file",
+                          f".#{target}.outPath"], root, capture=True)
+        if not path or not re.fullmatch(r"/nix/store/[a-z0-9]{32}-[^/\s]+", path):
+            raise UpdateError(f"Salida inválida de {target}.")
+        targets.setdefault(path, target)
+    verify = NIX + ["store", "verify", "--store", url, "--no-contents",
+                    "--sigs-needed", "1", "--option", "extra-trusted-public-keys",
+                    key, "--refresh"]
+    missing = {}
+    for path, target in targets.items():
         try:
-            run(NIX + ["store", "verify", "--store", url, "--no-contents",
-                       "--sigs-needed", "1", "--option", "extra-trusted-public-keys", key,
-                       "--refresh", *sorted(outputs)], root)
-        except subprocess.CalledProcessError as error:
-            raise UpdateError("KWin todavía no está publicado en Cachix. "
-                              "Ejecuta el workflow de caché en un builder autorizado antes de promover stable.") from error
-        print("KWin ya está publicado y firmado; no se requiere token local.", flush=True)
+            run(verify + [path], root)
+        except subprocess.CalledProcessError:
+            missing[path] = target
+    if not missing:
+        print("KWin ya está publicado y firmado; no se necesita compilar.", flush=True)
         return True
+    if not os.environ.get("CACHIX_AUTH_TOKEN"):
+        raise UpdateError("KWin todavía no está publicado en Cachix. "
+                          "Ejecuta el workflow de caché en un builder autorizado antes de promover stable.")
     with tempfile.TemporaryDirectory(prefix="nexos-kwin-cache-") as work:
-        outputs = set()
-        for target in CACHE_TARGETS:
+        outputs = []
+        for expected, target in missing.items():
             print(f"Preparando {target}...", flush=True)
             path = run(NIX + ["build", "--no-update-lock-file", "--out-link",
-                              str(Path(work) / target), "--print-out-paths", f".#{target}"],
+                              str(Path(work) / target), "--print-out-paths",
+                              "--option", "extra-substituters", url,
+                              "--option", "extra-trusted-public-keys", key, f".#{target}"],
                        root, capture=True)
-            if not path or not re.fullmatch(r"/nix/store/[a-z0-9]{32}-[^/\s]+", path):
-                raise UpdateError(f"Salida inválida de {target}.")
-            outputs.add(path)
-        outputs = sorted(outputs)
+            if path != expected:
+                raise UpdateError(f"La salida de {target} no coincide con {expected}.")
+            outputs.append(path)
+        outputs.sort()
         # Cachix's default upstream is cache.nixos.org. Its CLI uploads only
         # paths missing from both stores; one build is shared across editions.
         expression = """let
@@ -426,9 +433,7 @@ def publish_binary_cache(root):
                    "--command", "cachix", "push", name, *outputs], root)
         # The Cachix endpoint serves the downstream roots. Upstream NARs
         # remain at cache.nixos.org; a separate cold runner checks the closure.
-        run(NIX + ["store", "verify", "--store", url, "--no-contents",
-                   "--sigs-needed", "1", "--option", "extra-trusted-public-keys", key,
-                   "--refresh", *outputs], root)
+        run(verify + sorted(targets), root)
     print("KWin preparado y firmas verificadas en la caché de lectura.", flush=True)
     return True
 

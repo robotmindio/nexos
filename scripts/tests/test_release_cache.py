@@ -41,19 +41,53 @@ class CacheTests(unittest.TestCase):
         return ""
 
     def test_only_kwin_and_dedup_then_remote_verification_before_push(self):
-        with patch.object(updater, "run", side_effect=self.fake_run), \
+        def missing_once(args, root, *, capture=False):
+            if "verify" in args and not any("verify" in c for c in self.calls):
+                self.calls.append(args)
+                raise subprocess.CalledProcessError(1, args)
+            return self.fake_run(args, root, capture=capture)
+        with patch.object(updater, "run", side_effect=missing_once), \
                 patch.object(updater, "git_probe", side_effect=self.fake_git):
             updater.publish_candidate(self.root, SHA)
         self.assertEqual([c[-1] for c in self.calls[:2]],
-                         [".#cache-kwin-desktop", ".#cache-kwin-desktop-nes"])
-        self.assertEqual(self.calls[2][-4:], ["cachix", "push", "nexos-test", PATH])
+                         [".#cache-kwin-desktop.outPath", ".#cache-kwin-desktop-nes.outPath"])
+        self.assertIn("verify", self.calls[2])
+        self.assertEqual(self.calls[3][-1], ".#cache-kwin-desktop")
+        self.assertIn("extra-substituters", self.calls[3])
         self.assertIn("https://nexos-test.cachix.org", self.calls[3])
-        self.assertIn("extra-trusted-public-keys", self.calls[3])
-        self.assertIn(KEY, self.calls[3])
-        self.assertNotIn("--recursive", self.calls[3])
-        self.assertEqual(self.calls[4][1], "push")
-        self.assertEqual(len(self.calls), 5)
+        self.assertEqual(self.calls[4][-4:], ["cachix", "push", "nexos-test", PATH])
+        self.assertIn("https://nexos-test.cachix.org", self.calls[5])
+        self.assertIn("extra-trusted-public-keys", self.calls[5])
+        self.assertIn(KEY, self.calls[5])
+        self.assertNotIn("--recursive", self.calls[5])
+        self.assertEqual(self.calls[6][1], "push")
+        self.assertEqual(len(self.calls), 7)
         self.assertNotIn("fixture-token", str(self.calls))
+
+    def test_authenticated_cache_hit_skips_build_and_upload(self):
+        with patch.object(updater, "run", side_effect=self.fake_run):
+            self.assertTrue(updater.publish_binary_cache(self.root))
+        self.assertEqual(len(self.calls), 3)
+        self.assertIn("verify", self.calls[2])
+        self.assertFalse(any("build" in call or "cachix" in call for call in self.calls))
+
+    def test_distinct_outputs_only_missing_is_built(self):
+        other = "/nix/store/" + "b" * 32 + "-kwin"
+        def one_missing(args, root, *, capture=False):
+            self.calls.append(args)
+            if "eval" in args:
+                return other if "desktop-nes" in args[-1] else PATH
+            if "verify" in args and args[-1] == other and "push" not in [a for c in self.calls for a in c]:
+                raise subprocess.CalledProcessError(1, args)
+            if "build" in args:
+                return other
+        with patch.object(updater, "run", side_effect=one_missing):
+            self.assertTrue(updater.publish_binary_cache(self.root))
+        self.assertEqual([c[-1] for c in self.calls if "build" in c], [".#cache-kwin-desktop-nes"])
+        publication = next(c for c in self.calls if "cachix" in c and "push" in c)
+        self.assertEqual(publication[-1], other)
+        self.assertNotIn(PATH, publication)
+        self.assertEqual(set(self.calls[-1][-2:]), {PATH, other})
 
     def test_verify_failure_stops_release(self):
         def fail(args, root, *, capture=False):
@@ -68,7 +102,7 @@ class CacheTests(unittest.TestCase):
 
     def test_upload_failure_stops_release(self):
         def fail(args, root, *, capture=False):
-            if "cachix" in args:
+            if "verify" in args or "cachix" in args:
                 raise subprocess.CalledProcessError(1, args)
             return self.fake_run(args, root, capture=capture)
         with patch.object(updater, "run", side_effect=fail), \
