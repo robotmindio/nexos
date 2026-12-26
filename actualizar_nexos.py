@@ -15,7 +15,7 @@ se conserva la candidata anterior y se prepara una nueva desde stable.
 Requiere Git con acceso de escritura al repositorio, Python 3.10+ y Nix con
 acceso a red. Los paquetes provienen de nixos-unstable. Se valida la candidata y se publica en stable. Un workflow de GitHub Actions
 prepara Cachix y verifica un cliente limpio; el comando espera su resultado.
-No compila KWin localmente. Cada equipo
+No compila las salidas de caché de la distribución localmente. Cada equipo
 inscrito aplica los paquetes con su actualizador habitual y conserva su
 stateVersion. Conserva la candidata al fallar,
 en una carpeta <nombre-del-repo>-updates junto al repositorio original.
@@ -376,12 +376,26 @@ def validate_candidate(root):
 CACHE_TARGETS = ("cache-kwin-desktop", "cache-kwin-desktop-nes")
 
 
+def cache_targets(root):
+    # The flake declares downstream artifacts. Optional targets disappear
+    # when their upstream equivalent no longer requires a local patch.
+    names = json.loads(run(NIX + ["eval", "--json", "--no-update-lock-file",
+        ".#packages.x86_64-linux", "--apply",
+        'p: builtins.filter (n: builtins.match "cache-.+" n != null) (builtins.attrNames p)'],
+        root, capture=True))
+    if (not isinstance(names, list) or not all(isinstance(n, str) and
+            re.fullmatch(r"cache-[a-z0-9-]+", n) for n in names)
+            or not set(CACHE_TARGETS) <= set(names) or len(names) != len(set(names))):
+        raise UpdateError("Salidas de caché de NexOS inválidas.")
+    return names
+
+
 def publish_binary_cache(root):
-    """Prewarm the downstream compositor, leaving official packages upstream."""
+    """Prewarm only downstream outputs declared by the pinned flake."""
     config_path = root / "release-cache.json"
     cache = json.loads(config_path.read_text()) if config_path.is_file() else None
     if cache is None:
-        print("Caché opcional de KWin no configurada; los clientes podrán compilarlo.", flush=True)
+        print("Caché opcional de NexOS no configurada; los clientes podrán compilar las salidas locales.", flush=True)
         return False
     if not isinstance(cache, dict) or set(cache) != {"name", "publicKey"}:
         raise UpdateError("release-cache.json debe contener name y publicKey.")
@@ -392,9 +406,9 @@ def publish_binary_cache(root):
         raise UpdateError("Nombre o clave pública de Cachix inválidos.")
     url = f"https://{name}.cachix.org"
     # Resolve exact paths before doing any build, even on an authenticated
-    # publisher. Both editions currently share a derivation.
+    # publisher. Some targets share a derivation.
     targets = {}
-    for target in CACHE_TARGETS:
+    for target in cache_targets(root):
         path = run(NIX + ["eval", "--raw", "--no-update-lock-file",
                           f".#{target}.outPath"], root, capture=True)
         if not path or not re.fullmatch(r"/nix/store/[a-z0-9]{32}-[^/\s]+", path):
@@ -410,12 +424,12 @@ def publish_binary_cache(root):
         except subprocess.CalledProcessError:
             missing[path] = target
     if not missing:
-        print("KWin ya está publicado y firmado; no se necesita compilar.", flush=True)
+        print("Las salidas de NexOS ya están publicadas y firmadas; no se necesita compilar.", flush=True)
         return True
     if not os.environ.get("CACHIX_AUTH_TOKEN"):
-        raise UpdateError("KWin todavía no está publicado en Cachix. "
+        raise UpdateError("Hay salidas de NexOS todavía no publicadas en Cachix. "
                           "Ejecuta el workflow de caché en un builder autorizado antes de promover stable.")
-    with tempfile.TemporaryDirectory(prefix="nexos-kwin-cache-") as work:
+    with tempfile.TemporaryDirectory(prefix="nexos-release-cache-") as work:
         outputs = []
         for expected, target in missing.items():
             print(f"Preparando {target}...", flush=True)
@@ -439,7 +453,7 @@ def publish_binary_cache(root):
         # The Cachix endpoint serves the downstream roots. Upstream NARs
         # remain at cache.nixos.org; a separate cold runner checks the closure.
         run(verify + sorted(targets), root)
-    print("KWin preparado y firmas verificadas en la caché de lectura.", flush=True)
+    print("Salidas de NexOS preparadas y firmas verificadas en la caché de lectura.", flush=True)
     return True
 
 

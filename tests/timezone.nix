@@ -11,6 +11,8 @@ let
 in
 pkgs.testers.runNixOSTest {
   name = "nexos-mutable-timezone";
+  # Evaluate the same package overlays as real installations.
+  node.pkgsReadOnly = false;
   nodes.mutable = { ... }: {
     imports = [ common ];
     networking.hostName = "mutable";

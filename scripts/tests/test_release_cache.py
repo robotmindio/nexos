@@ -11,6 +11,7 @@ from unittest.mock import patch
 spec = importlib.util.spec_from_file_location("updater", Path(__file__).resolve().parents[2] / "actualizar_nexos.py")
 updater = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(updater)
+discover_targets = updater.cache_targets
 KEY = "nexos-test-1:" + "A" * 43 + "="
 PATH = "/nix/store/" + "a" * 32 + "-kwin"
 SHA = "a" * 40
@@ -24,6 +25,9 @@ class CacheTests(unittest.TestCase):
         self.config = self.root / "release-cache.json"
         self.config.write_text(json.dumps({"name": "nexos-test", "publicKey": KEY}))
         self.calls = []
+        targets = patch.object(updater, "cache_targets", return_value=updater.CACHE_TARGETS)
+        targets.start()
+        self.addCleanup(targets.stop)
         env = patch.dict(os.environ, {"CACHIX_AUTH_TOKEN": "fixture-token"})
         env.start()
         self.addCleanup(env.stop)
@@ -40,7 +44,7 @@ class CacheTests(unittest.TestCase):
             return updater.REPOSITORY_URL
         return ""
 
-    def test_only_kwin_and_dedup_then_remote_verification_before_push(self):
+    def test_dedup_then_remote_verification_before_push(self):
         def missing_once(args, root, *, capture=False):
             if "verify" in args and not any("verify" in c for c in self.calls):
                 self.calls.append(args)
@@ -131,6 +135,33 @@ class CacheTests(unittest.TestCase):
             with self.assertRaises(updater.UpdateError):
                 updater.publish_binary_cache(self.root)
         self.assertFalse(any("build" in c or "push" in c for c in self.calls))
+
+    def test_optional_python_doc_is_cached_only_when_declared(self):
+        doc = "/nix/store/" + "d" * 32 + "-python3.14-3.14.11-doc"
+        def missing_doc(args, root, *, capture=False):
+            self.calls.append(args)
+            if "eval" in args:
+                return doc if "python314-doc" in args[-1] else PATH
+            if "verify" in args and args[-1] == doc and not any("push" in call for call in self.calls):
+                raise subprocess.CalledProcessError(1, args)
+            if "build" in args:
+                return doc
+        with patch.object(updater, "cache_targets", return_value=(*updater.CACHE_TARGETS, "cache-python314-doc")), \
+                patch.object(updater, "run", side_effect=missing_doc):
+            self.assertTrue(updater.publish_binary_cache(self.root))
+        self.assertEqual([c[-1] for c in self.calls if "build" in c], [".#cache-python314-doc"])
+        self.assertIn(doc, next(c for c in self.calls if "cachix" in c and "push" in c))
+        self.assertEqual(set(self.calls[-1][-2:]), {PATH, doc})
+
+    def test_discover_real_flake_targets(self):
+        # Exercise the dynamic query independently of the publisher fixture.
+        for names in (list(updater.CACHE_TARGETS), [*updater.CACHE_TARGETS, "cache-python314-doc"]):
+            with patch.object(updater, "run", return_value=json.dumps(names)) as command:
+                self.assertEqual(discover_targets(self.root), names)
+                self.assertIn(".#packages.x86_64-linux", command.call_args.args[0])
+        with patch.object(updater, "run", return_value=json.dumps(["cache-python314-doc"])):
+            with self.assertRaises(updater.UpdateError):
+                discover_targets(self.root)
 
     def test_unconfigured_has_no_cache_side_effects(self):
         self.config.write_text("null")

@@ -137,6 +137,7 @@
       # and would otherwise hide a missing desktop authorization dependency.
       checks.${system} = (import ./tests/first-shell.nix { inherit self nixpkgs system; }) // {
         mutable-timezone = import ./tests/timezone.nix { inherit self nixpkgs system; };
+        python-docs = import ./tests/python-docs.nix { inherit nixpkgs system installedSystem; };
         timezone-desktop-policy =
           let
             lib = nixpkgs.lib;
@@ -190,8 +191,7 @@
       };
 
       packages.${system} = rec {
-        # Only the expensive downstream compositor needs the optional
-        # release cache. NixOS provides the other upstream build results.
+        # Publish only downstream outputs; reuse official NixOS builds.
         cache-kwin-desktop = desktop.pkgs.kdePackages.kwin;
         cache-kwin-desktop-nes = desktopNes.pkgs.kdePackages.kwin;
         update-nexos = (nixpkgs.legacyPackages.${system}.callPackage ./profiles/update-package.nix {
@@ -216,6 +216,9 @@
         iso-plasma = iso-desktop;
         iso-personal-server = iso-server-nes;
         iso-personal-workstation = iso-desktop-nes;
+      } // nixpkgs.lib.optionalAttrs
+        (desktop.pkgs.python314.doc.drvPath != nixpkgs.legacyPackages.${system}.python314.doc.drvPath) {
+        cache-python314-doc = desktop.pkgs.python314.doc;
       };
     };
 }

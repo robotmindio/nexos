@@ -28,6 +28,28 @@
   config = {
     networking.hostName = lib.mkDefault "nexos";
 
+    # Nixpkgs #607229: CPython 3.14.11's Sphinx search scorer is relative to
+    # Doc/, but the pinned build hook runs from the source root. Backport the
+    # exact upstream doc-only workaround (#607275) without rebuilding Python.
+    # A fixed or different upstream version is left completely untouched.
+    nixpkgs.overlays = [
+      (_: previous:
+        let
+          fixDocs = python:
+            if python.version == "3.14.11" && (python.doc.preBuildSphinx or null) == null then
+              python.overrideAttrs (old: {
+                passthru = old.passthru // {
+                  doc = python.doc.overrideAttrs { preBuildSphinx = "ln -s Doc/tools tools"; };
+                };
+              })
+            else python;
+        in {
+          python314 = fixDocs previous.python314;
+          python3Minimal = fixDocs previous.python3Minimal;
+          python314FreeThreading = fixDocs previous.python314FreeThreading;
+        })
+    ];
+
     environment.systemPackages = [
       pkgs.git
       pkgs.pciutils
