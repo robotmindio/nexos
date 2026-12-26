@@ -166,7 +166,12 @@
         # release cache. NixOS provides the other upstream build results.
         cache-kwin-desktop = desktop.pkgs.kdePackages.kwin;
         cache-kwin-desktop-nes = desktopNes.pkgs.kdePackages.kwin;
-        update-nexos = (nixpkgs.legacyPackages.${system}.callPackage ./profiles/update-package.nix { }).updateNexos;
+        update-nexos = (nixpkgs.legacyPackages.${system}.callPackage ./profiles/update-package.nix {
+          releaseRevision = self.rev or null;
+        }).updateNexos;
+        update-nexos-launcher = (nixpkgs.legacyPackages.${system}.callPackage ./profiles/update-package.nix {
+          releaseRevision = self.rev or null;
+        }).updateLauncher;
         nexos-system-backup = (nixpkgs.legacyPackages.${system}.callPackage ./profiles/update-package.nix { }).nexosSystemBackup;
         nexos-recovery = nixpkgs.legacyPackages.${system}.callPackage ./profiles/recovery-package.nix { };
         nexos-workspaces = nixpkgs.legacyPackages.${system}.callPackage ./profiles/workspaces-runtime.nix { };

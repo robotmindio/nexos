@@ -6,7 +6,8 @@ let
   inherit (pkgs.callPackage ./update-package.nix {
     nix = config.nix.package;
     systemd = config.systemd.package;
-  }) nexosSystemBackup updateNexos;
+    releaseRevision = nexosReleaseRevision;
+  }) nexosSystemBackup updateLauncher;
   nexosRecovery = pkgs.callPackage ./recovery-package.nix {
     nix = config.nix.package;
   };
@@ -71,7 +72,7 @@ in
   };
 
   environment.systemPackages = [
-    updateNexos
+    updateLauncher
     nexosFlavor
     nexosSystemBackup
     nexosRecovery
@@ -181,7 +182,7 @@ in
     unitConfig.ConditionPathExists = "/etc/nixos/flake.lock";
     serviceConfig = {
       Type = "oneshot";
-      ExecStart = "${updateNexos}/bin/update-nexos";
+      ExecStart = "${lib.getExe updateLauncher}";
     };
   };
 
