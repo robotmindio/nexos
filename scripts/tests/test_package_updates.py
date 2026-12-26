@@ -115,6 +115,7 @@ class Fixture:
         self.fail_amo = 0
         self.fail_tests = 0
         self.fail_push = 0
+        self.fail_cache = 0
         self.advance_before_push = False
         self.tested_commits = set()
         self.metadata = {"current_version": {"version": "2.0", "file": {
@@ -207,6 +208,11 @@ class Fixture:
         result = subprocess.run(args, cwd=cwd, text=True, capture_output=True, check=True)
         return result.stdout.strip() if capture else None
 
+    def wait_for_cache(self, root, head):
+        if self.fail_cache:
+            self.fail_cache -= 1
+            raise updater.UpdateError("Simulated interruption after push")
+
     def invoke(self, expected):
         previous_cwd = Path.cwd()
         output = io.StringIO()
@@ -224,6 +230,7 @@ class Fixture:
             with patch.dict(os.environ, env, clear=True), \
                     patch.object(updater, "__file__", str(self.base / "script/actualizar_nexos.py")), \
                     patch.object(updater, "run", self.fake_run), \
+                    patch.object(updater, "wait_for_release_cache", self.wait_for_cache), \
                     patch.object(updater, "read_url", self.fake_read), \
                     patch.object(updater, "urlopen", side_effect=AssertionError("Unexpected real network")), \
                     patch.object(updater.shutil, "which", lambda name: "/simulated/nix" if name == "nix" else original_which(name)), \
@@ -238,7 +245,7 @@ class Fixture:
         assert git(self.source, "rev-parse", "stable") == self.stable
         assert git(self.remote, "rev-parse", "main") == self.main
         assert git(self.remote, "symbolic-ref", "HEAD") == "refs/heads/main"
-        assert self.state["base"] == expected_base
+        assert self.state["base"] == expected_base or (self.state["phase"] == "published" and self.state["verified_commit"] == expected_base)
         assert self.state["target_branch"] == "stable"
         return Path(self.state["worktree"])
 
@@ -438,6 +445,20 @@ class PackageUpdaterTests(unittest.TestCase):
                     self.assertFalse(any(args[0] == "nix" for args, _ in new_calls))
                     self.assertEqual(fixture.state["verified_commit"], verified)
                 fixture.check_published(candidate)
+
+    def test_cache_wait_resumes_after_stable_push_without_another_push(self):
+        fixture = Fixture(self.temp, "cache-wait")
+        fixture.fail_cache = 1
+        candidate = fixture.invoke(1)
+        self.assertEqual(fixture.state["phase"], "waiting-cache")
+        head = fixture.state["verified_commit"]
+        self.assertEqual(git(fixture.remote, "rev-parse", "stable"), head)
+        start, downloads = len(fixture.calls), len(fixture.downloads)
+        self.assertEqual(fixture.invoke(0), candidate)
+        self.assertEqual(fixture.state["phase"], "published")
+        self.assertEqual(git(fixture.remote, "rev-parse", "stable"), head)
+        fixture.assert_resume_without_downloads(start, downloads)
+        self.assertFalse(any(args[:2] == ["git", "push"] for args, _ in fixture.calls[start:]))
 
     def test_legacy_states_are_archived_and_never_published(self):
         for target in (None, "main"):

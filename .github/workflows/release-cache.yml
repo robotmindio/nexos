@@ -1,0 +1,60 @@
+name: NexOS release cache
+on:
+  push:
+    branches: [stable]
+permissions:
+  contents: read
+concurrency:
+  group: nexos-release-cache
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'robotmindio/nexos' && github.ref == 'refs/heads/stable'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    environment: nexos-release-cache
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@2126ae7fc54c9df00dd18f7f18754393182c73cd # v31.9.1
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            max-jobs = 1
+            cores = 4
+      - name: Publish exact locked KWin outputs
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+        run: |
+          test -n "$CACHIX_AUTH_TOKEN"
+          python3 actualizar_nexos.py --cache-only
+  cold-client:
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@2126ae7fc54c9df00dd18f7f18754393182c73cd # v31.9.1
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - name: Substitute both exact outputs with builds disabled
+        run: |
+          set -euo pipefail
+          name=$(jq -er .name release-cache.json)
+          key=$(jq -er .publicKey release-cache.json)
+          url="https://$name.cachix.org"
+          # On this fresh runner, exact root paths must not exist before substitution.
+          for target in cache-kwin-desktop cache-kwin-desktop-nes; do
+            out=$(nix eval --raw --no-update-lock-file ".#$target.outPath")
+            test ! -e "$out"
+          done
+          nix build --no-link --print-out-paths --no-update-lock-file \
+            --max-jobs 0 --option fallback false \
+            --option extra-substituters "$url" \
+            --option extra-trusted-public-keys "$key" \
+            .#cache-kwin-desktop .#cache-kwin-desktop-nes
+          CACHIX_AUTH_TOKEN= python3 actualizar_nexos.py --cache-only

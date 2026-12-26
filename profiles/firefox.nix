@@ -8,7 +8,11 @@ let
 in
 {
   programs.firefox = {
-    # Distribution add-ons install into the profile and can be disabled or removed.
+    # Nixpkgs' pkgs.firefox is a local wrapper around the cached
+    # firefox-unwrapped, not a Firefox source build. Retain distribution add-on
+    # semantics: offline initial installation and user removal/disablement.
+    # An enterprise Install policy would reinstall into some existing profiles
+    # that previously removed it. No heavy package recompilation to eliminate here.
     package = lib.mkDefault (pkgs.firefox.overrideAttrs (old: {
       buildCommand = old.buildCommand + ''
         install -Dm444 ${ublockOrigin} \

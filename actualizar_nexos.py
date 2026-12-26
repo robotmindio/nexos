@@ -4,7 +4,7 @@
 Uso (sin argumentos):
   ./actualizar_nexos.sh
 
-El launcher proporciona Git y Python desde el Nixpkgs fijado en este checkout.
+El launcher proporciona Git y Python desde el Nixpkgs fijado.
 También se puede ejecutar con python3 actualizar_nexos.py si ya están disponibles.
 
 Localiza robotmindio/nexos por su remoto origin o clona explícitamente stable
@@ -13,8 +13,9 @@ Una ejecución interrumpida se reanuda si stable no cambió. Si stable avanzó,
 se conserva la candidata anterior y se prepara una nueva desde stable.
 
 Requiere Git con acceso de escritura al repositorio, Python 3.10+ y Nix con
-acceso a red. Los paquetes provienen de nixos-unstable. Tras evaluar la candidata
-y ejecutar las pruebas, publica el commit comprobado en stable. Cada equipo
+acceso a red. Los paquetes provienen de nixos-unstable. Se valida la candidata y se publica en stable. Un workflow de GitHub Actions
+prepara Cachix y verifica un cliente limpio; el comando espera su resultado.
+No compila KWin localmente. Cada equipo
 inscrito aplica los paquetes con su actualizador habitual y conserva su
 stateVersion. Conserva la candidata al fallar,
 en una carpeta <nombre-del-repo>-updates junto al repositorio original.
@@ -33,8 +34,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime, timezone
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 
@@ -156,7 +158,7 @@ def load_pending_state(path):
         return None
     if state.get("phase") == "published":
         return None
-    if state.get("phase") not in ("preparing", "checking", "publishing"):
+    if state.get("phase") not in ("preparing", "checking", "publishing", "waiting-cache"):
         raise UpdateError(f"Fase de actualización desconocida: {path}")
     repo, root = Path(state["repo"]).resolve(), Path(state["worktree"]).resolve()
     branch, base = state["branch"], state["base"]
@@ -330,9 +332,7 @@ def check_nvidia(root):
     print(f"Catálogo NVIDIA alineado: {selected}", flush=True)
 
 
-def validate_candidate(root):
-    print("Validando el catálogo NVIDIA...", flush=True)
-    check_nvidia(root)
+def prepare_candidate(root):
     update_manifest(root)
     if changed_paths(root):
         print("Cambios de la candidata que se guardarán en el commit:", flush=True)
@@ -344,8 +344,13 @@ def validate_candidate(root):
         run(commit + ["commit", "-m", "Update NexOS package sources"], root)
     if run(["git", "status", "--porcelain"], root, capture=True):
         raise UpdateError("La candidata no está limpia; revisa archivos nuevos antes de comprobarla.")
-    verified_commit = run(["git", "rev-parse", "HEAD"], root, capture=True)
+    return run(["git", "rev-parse", "HEAD"], root, capture=True)
 
+
+def validate_candidate(root):
+    print("Validando el catálogo NVIDIA...", flush=True)
+    check_nvidia(root)
+    verified_commit = prepare_candidate(root)
     print("Evaluando la candidata...", flush=True)
     run(NIX + ["flake", "check", "--no-build", "--no-update-lock-file"], root)
 
@@ -368,7 +373,134 @@ def validate_candidate(root):
     return verified_commit
 
 
-def publish_candidate(root, verified_commit):
+CACHE_TARGETS = ("cache-kwin-desktop", "cache-kwin-desktop-nes")
+
+
+def publish_binary_cache(root):
+    """Prewarm the downstream compositor, leaving official packages upstream."""
+    config_path = root / "release-cache.json"
+    cache = json.loads(config_path.read_text()) if config_path.is_file() else None
+    if cache is None:
+        print("Caché opcional de KWin no configurada; los clientes podrán compilarlo.", flush=True)
+        return False
+    if not isinstance(cache, dict) or set(cache) != {"name", "publicKey"}:
+        raise UpdateError("release-cache.json debe contener name y publicKey.")
+    name, key = cache["name"], cache["publicKey"]
+    if (not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name)
+            or not isinstance(key, str)
+            or not re.fullmatch(r"[A-Za-z0-9_.-]+:[A-Za-z0-9+/]{43}=", key)):
+        raise UpdateError("Nombre o clave pública de Cachix inválidos.")
+    url = f"https://{name}.cachix.org"
+    # Resolve exact paths before doing any build, even on an authenticated
+    # publisher. Both editions currently share a derivation.
+    targets = {}
+    for target in CACHE_TARGETS:
+        path = run(NIX + ["eval", "--raw", "--no-update-lock-file",
+                          f".#{target}.outPath"], root, capture=True)
+        if not path or not re.fullmatch(r"/nix/store/[a-z0-9]{32}-[^/\s]+", path):
+            raise UpdateError(f"Salida inválida de {target}.")
+        targets.setdefault(path, target)
+    verify = NIX + ["store", "verify", "--store", url, "--no-contents",
+                    "--sigs-needed", "1", "--option", "extra-trusted-public-keys",
+                    key, "--refresh"]
+    missing = {}
+    for path, target in targets.items():
+        try:
+            run(verify + [path], root)
+        except subprocess.CalledProcessError:
+            missing[path] = target
+    if not missing:
+        print("KWin ya está publicado y firmado; no se necesita compilar.", flush=True)
+        return True
+    if not os.environ.get("CACHIX_AUTH_TOKEN"):
+        raise UpdateError("KWin todavía no está publicado en Cachix. "
+                          "Ejecuta el workflow de caché en un builder autorizado antes de promover stable.")
+    with tempfile.TemporaryDirectory(prefix="nexos-kwin-cache-") as work:
+        outputs = []
+        for expected, target in missing.items():
+            print(f"Preparando {target}...", flush=True)
+            path = run(NIX + ["build", "--no-update-lock-file", "--out-link",
+                              str(Path(work) / target), "--print-out-paths",
+                              "--option", "extra-substituters", url,
+                              "--option", "extra-trusted-public-keys", key, f".#{target}"],
+                       root, capture=True)
+            if path != expected:
+                raise UpdateError(f"La salida de {target} no coincide con {expected}.")
+            outputs.append(path)
+        outputs.sort()
+        # Cachix's default upstream is cache.nixos.org. Its CLI uploads only
+        # paths missing from both stores; one build is shared across editions.
+        expression = """let
+          f = builtins.getFlake (toString ./.);
+          p = import f.inputs.nixpkgs { system = builtins.currentSystem; };
+        in p.cachix"""
+        run(NIX + ["shell", "--impure", "--no-update-lock-file", "--expr", expression,
+                   "--command", "cachix", "push", name, *outputs], root)
+        # The Cachix endpoint serves the downstream roots. Upstream NARs
+        # remain at cache.nixos.org; a separate cold runner checks the closure.
+        run(verify + sorted(targets), root)
+    print("KWin preparado y firmas verificadas en la caché de lectura.", flush=True)
+    return True
+
+
+GITHUB_REPO = "robotmindio/nexos"
+RELEASE_WORKFLOW = ".github/workflows/release-cache.yml"
+RELEASE_JOBS = {"publish", "cold-client"}
+
+
+def github_api(root, endpoint, *, fields=None):
+    # The public repo exposes workflow results without additional credentials.
+    url = f"https://api.github.com/{endpoint}"
+    if fields:
+        url += "?" + urlencode(fields)
+    return json.loads(read_url(url, 8 * 1024 * 1024))
+
+
+def exact_run(root, head):
+    payload = github_api(root, f"repos/{GITHUB_REPO}/actions/runs",
+                         fields={"event": "push", "head_sha": head,
+                                 "branch": TARGET_BRANCH, "per_page": "100"})
+    runs = [r for r in payload["workflow_runs"]
+            if r.get("event") == "push"
+            and r.get("path", "").split("@", 1)[0] == RELEASE_WORKFLOW
+            and r.get("head_sha") == head
+            and r.get("head_branch") == TARGET_BRANCH
+            and (r.get("head_repository") or {}).get("full_name") == GITHUB_REPO]
+    return max(runs, key=lambda r: r["id"], default=None)
+
+
+def verify_completed_run(root, head, result):
+    if (not result or result.get("status") != "completed"
+            or result.get("conclusion") != "success" or result.get("head_sha") != head):
+        raise UpdateError(f"stable ya contiene {head}, pero GitHub Actions no ha confirmado la caché. "
+                          f"Revisa {(result or {}).get('html_url', 'https://github.com/robotmindio/nexos/actions')}.")
+    jobs = github_api(root, f"repos/{GITHUB_REPO}/actions/runs/{result['id']}/jobs")["jobs"]
+    completed = {j["name"] for j in jobs if j["status"] == "completed" and j["conclusion"] == "success"}
+    if not RELEASE_JOBS <= completed:
+        raise UpdateError("La ejecución no confirmó publicación y descarga limpia.")
+    return result
+
+
+def wait_for_release_cache(root, head):
+    deadline = time.monotonic() + 2 * 60 * 60
+    startup_deadline = time.monotonic() + 5 * 60
+    while time.monotonic() < deadline:
+        result = exact_run(root, head)
+        if result:
+            print(f"GitHub Actions: {result['status']} — {result['html_url']}", flush=True)
+            if result["status"] == "completed":
+                verify_completed_run(root, head, result)
+                print(f"Cachix y cliente limpio comprobados para {head}.", flush=True)
+                return
+        elif time.monotonic() >= startup_deadline:
+            raise UpdateError(f"No arrancó GitHub Actions para {head}; stable está publicado pero la caché no está confirmada.")
+        else:
+            print("Esperando a GitHub Actions para el commit publicado...", flush=True)
+        time.sleep(90)
+    raise UpdateError("Tiempo de espera agotado. Ejecuta de nuevo el mismo script para consultar la caché; no se repite el push.")
+
+
+def publish_candidate(root, verified_commit, base):
     if (not isinstance(verified_commit, str) or not re.fullmatch(r"[0-9a-f]{40}", verified_commit)
             or git_probe(root, "rev-parse", "HEAD") != verified_commit
             or git_probe(root, "status", "--porcelain") != ""):
@@ -376,6 +508,12 @@ def publish_candidate(root, verified_commit):
     urls = git_probe(root, "remote", "get-url", "--push", "--all", "origin")
     if not urls or any(not is_nexos_url(url) for url in urls.splitlines()):
         raise UpdateError("El destino de push de origin no es robotmindio/nexos.")
+    if verified_commit == base:
+        print("No hay cambios de paquetes respecto a stable.", flush=True)
+        return
+    if (git_probe(root, "rev-parse", "HEAD") != verified_commit
+            or git_probe(root, "status", "--porcelain") != ""):
+        raise UpdateError("La candidata cambió antes de la publicación.")
     print(f"Publicando {verified_commit} en robotmindio/nexos:{TARGET_BRANCH}...", flush=True)
     try:
         run(["git", "push", "--no-follow-tags", "origin",
@@ -389,6 +527,34 @@ def publish_candidate(root, verified_commit):
 
 
 def main():
+    if sys.argv[1:] == ["--validate-only"]:
+        try:
+            root = known_repository(Path.cwd())
+            if root is None or git_probe(root, "status", "--porcelain") != "":
+                raise UpdateError("Ejecute --validate-only desde un checkout NexOS limpio.")
+            expected = git_probe(root, "rev-parse", "HEAD")
+            if validate_candidate(root) != expected:
+                raise UpdateError("Las pruebas cambiaron el commit en evaluación.")
+            return 0
+        except (UpdateError, subprocess.CalledProcessError, OSError, ValueError) as error:
+            print(f"ERROR: {error}", file=sys.stderr)
+            return 1
+    if sys.argv[1:] == ["--cache-only"]:
+        try:
+            root = known_repository(Path.cwd())
+            if root is None or git_probe(root, "status", "--porcelain") != "":
+                raise UpdateError("Ejecute --cache-only desde un checkout NexOS limpio.")
+            revision = run(["git", "rev-parse", "HEAD"], root, capture=True)
+            if not publish_binary_cache(root):
+                raise UpdateError("No se ha configurado la caché de release.")
+            if (git_probe(root, "rev-parse", "HEAD") != revision
+                    or git_probe(root, "status", "--porcelain") != ""):
+                raise UpdateError("El checkout cambió durante la preparación de la caché.")
+            print(f"Caché preparada para {revision}; no se ha publicado stable.", flush=True)
+            return 0
+        except (UpdateError, subprocess.CalledProcessError, OSError, ValueError) as error:
+            print(f"ERROR: {error}", file=sys.stderr)
+            return 1
     if len(sys.argv) != 1:
         print("Este script se ejecuta sin argumentos: python3 actualizar_nexos.py", file=sys.stderr)
         return 2
@@ -415,6 +581,14 @@ def main():
         print(f"Repositorio detectado: {repo}\nRama de NexOS: {TARGET_BRANCH}", flush=True)
         run(["git", "fetch", "origin", f"refs/heads/{TARGET_BRANCH}"], repo)
         base = run(["git", "rev-parse", "FETCH_HEAD"], repo, capture=True)
+        if state is not None and state["phase"] in ("publishing", "waiting-cache") and state.get("verified_commit") == base:
+            # The previous push may have succeeded before the local state was saved.
+            state["phase"] = "waiting-cache"
+            save_state(state_path, state)
+            wait_for_release_cache(root, base)
+            state["phase"] = "published"
+            save_state(state_path, state)
+            return 0
         if state is not None and state["base"] != base:
             # A retained candidate may contain outdated tests or user edits.
             # Keep it intact; regenerate and validate against the current release.
@@ -456,10 +630,16 @@ def main():
             state.pop("verified_commit", None)
             save_state(state_path, state)
         if state["phase"] == "checking":
-            state["verified_commit"] = validate_candidate(root)
+            if not changed_paths(root) and git_probe(root, "rev-parse", "HEAD") == state["base"] and git_probe(root, "status", "--porcelain") == "":
+                state["verified_commit"] = state["base"]
+            else:
+                state["verified_commit"] = validate_candidate(root)
             state["phase"] = "publishing"
             save_state(state_path, state)
-        publish_candidate(root, state["verified_commit"])
+        publish_candidate(root, state["verified_commit"], state["base"])
+        state["phase"] = "waiting-cache"
+        save_state(state_path, state)
+        wait_for_release_cache(root, state["verified_commit"])
         state["phase"] = "published"
         save_state(state_path, state)
         return 0

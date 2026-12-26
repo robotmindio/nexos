@@ -6,10 +6,14 @@ let
     name = "nexos-first-shell-${edition}";
     # Allow the guest to evaluate the production Plasma overlays.
     node.pkgsReadOnly = false;
-    nodes.machine = { pkgs, ... }: {
+    nodes.machine = { config, pkgs, ... }: {
       imports = [ self.nixosModules.${edition} ];
       # The test driver and NexOS both provide default hostnames. Use the VM node name explicitly.
       networking.hostName = "machine";
+      assertions = [{
+        assertion = config.programs.zsh.package.outPath == pkgs.zsh.outPath;
+        message = "Use the cacheable upstream Zsh package";
+      }];
       users.users.fresh = {
         isNormalUser = true;
         uid = 1000;
@@ -26,6 +30,8 @@ let
       machine.wait_for_unit("multi-user.target")
       # Use a real interactive login shell with a PTY, not zsh -c or a
       # manual source of the bundled files.
+      machine.succeed("test ! -e /home/fresh/.zshrc")
+      machine.succeed("runuser -l fresh -c 'print NONINTERACTIVE_READY'")
       machine.succeed("test ! -e /home/fresh/.zshrc")
       machine.succeed("install -o existing -g users -m 0600 /dev/null /home/existing/.zshrc; echo 'alias personal_marker=echo' >> /home/existing/.zshrc")
       machine.succeed("mkdir -p /home/existing/.config/git; chown -R existing:users /home/existing/.config; echo personal-ignore > /home/existing/.config/git/ignore; chown existing:users /home/existing/.config/git/ignore")
@@ -52,6 +58,7 @@ let
               machine.succeed(f"test $(readlink -f /home/{user}/.config/nes-dotfiles) = $(readlink -f /etc/nexos/dotfiles)")
               machine.succeed(f"runuser -l {user} -c 'git config --get init.defaultBranch' | grep -Fx main")
               machine.succeed(f"runuser -l {user} -c 'emacs --batch --eval \"(unless column-number-mode (kill-emacs 1))\"'")
+      machine.succeed("grep -Fx '# NexOS: global Zsh defaults are already configured.' /home/fresh/.zshrc; test $(stat -c %a /home/fresh/.zshrc) = 600")
       machine.succeed("cmp /tmp/expected-zshrc /home/existing/.zshrc")
       machine.succeed("grep -Fx personal-ignore /home/existing/.config/git/ignore")
       if "${edition}".endswith("-nes"):

@@ -31,14 +31,27 @@
     boot.zfs.forceImportRoot = false;
     programs.appimage.enable = true;
     programs.zsh.enable = lib.mkDefault true;
-    # NexOS already supplies system-wide Zsh startup files. Disable only
-    # upstream's automatic new-user wizard, not user startup files or the
-    # manually invoked zsh-newuser-install function.
-    programs.zsh.package = lib.mkDefault (pkgs.zsh.overrideAttrs (old: {
-      postInstall = (old.postInstall or "") + ''
-        rm "$out/share/zsh/${old.version}/scripts/newuser"
-      '';
-    }));
+    # Stock Zsh reads /etc/zshenv before loading zsh/newuser. Supply only a
+    # missing startup file, as the user, without overwriting any personal file.
+    # Keep the packaged newuser wizard available for explicit invocations.
+    programs.zsh.shellInit = lib.mkBefore ''
+      # Zsh checks these four startup files before invoking zsh/newuser.
+      # The global zshenv runs before that check. Limit creation to interactive,
+      # unprivileged shells and respect the effective ZDOTDIR.
+      if [[ -o interactive && ! -o privileged && EUID -ne 0 ]]; then
+          () {
+              local dir="''${ZDOTDIR-$HOME}" file
+              [[ -n $dir && -d $dir && -w $dir ]] || return 0
+              for file in .zshenv .zprofile .zshrc .zlogin; do
+                  [[ -e "$dir/$file" || -L "$dir/$file" ]] && return 0
+              done
+              # Never truncate an existing file, even if another shell starts now.
+              (setopt noclobber; umask 077
+               print -r -- '# NexOS: global Zsh defaults are already configured.' > "$dir/.zshrc"
+              ) 2>/dev/null || true
+          }
+      fi
+    '';
     # Use the same package for login shells and the global Zsh configuration.
     users.defaultUserShell = lib.mkIf config.programs.zsh.enable
       (lib.mkOverride 900 config.programs.zsh.package);
