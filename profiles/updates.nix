@@ -2,6 +2,7 @@
 
 let
   graphical = config.services.desktopManager.plasma6.enable;
+  cache = builtins.fromJSON (builtins.readFile ../release-cache.json);
   nexosSystemBackup = pkgs.writeShellApplication {
     name = "nexos-system-backup";
     runtimeInputs = [ pkgs.python3 config.nix.package config.systemd.package ];
@@ -78,6 +79,13 @@ let
   '';
 in
 {
+  # Append to the normal upstream cache / trust configuration, never disable
+  # signature verification. Only public release metadata is installed.
+  nix.settings = lib.mkIf (cache != null) {
+    extra-substituters = [ cache.url ];
+    extra-trusted-public-keys = [ cache.publicKey ];
+  };
+
   environment.systemPackages = [
     updateNexos
     nexosFlavor

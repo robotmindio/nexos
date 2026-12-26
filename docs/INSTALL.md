@@ -200,9 +200,12 @@ sources; individual upstream projects may have newer releases. The NexOS Git
 release branch remains `stable`, and `system.stateVersion` stays unchanged.
 
 It validates the NVIDIA catalog when present, evaluates the flake and runs the
-test suite. After those checks pass, it pushes the candidate commit to `stable`
-using a fast-forward push. Enrolled clients build and apply the updated packages
-during their normal update check. Use [the ISO build script](#build-and-boot-the-live-isos)
+test suite. If a release binary cache is configured, it builds the four generic
+installed system closures, copies them to the signed cache and verifies their
+recursive signatures and availability through the client HTTPS endpoint before
+pushing the exact candidate commit to `stable`. A failure leaves stable and the
+candidate intact. Enrolled clients substitute cached paths during their normal
+update, and locally build host-specific or unavailable paths as before. Use [the ISO build script](#build-and-boot-the-live-isos)
 when you need a new installer image.
 
 If a step fails, the candidate is retained. Run `git pull` in the stable
@@ -215,9 +218,52 @@ sources; changing only the catalog version labels is insufficient. If a push
 is rejected because stable advanced, retry the same command to rebuild and
 validate against stable; the updater never force-pushes.
 
+### Release binary cache (one-time infrastructure setup)
+
+The cache is opt-in while the service is not provisioned: `release-cache.json`
+is initially `null`, so existing publishers and clients keep working and the
+publisher explicitly reports that it did not prewarm the cache. Do not advertise
+cached releases until a real server is configured and checked. Establish a
+writable Nix binary-cache store backed by existing infrastructure (a local
+directory served read-only over HTTPS, or an S3-compatible bucket with an HTTPS
+read endpoint). Keep it separate from the maintainer's general-purpose Nix store.
+
+On the trusted release builder, generate a dedicated Ed25519 signing key outside
+the repository (`umask 077`; `nix key generate-secret --key-name <cache-name>-1`),
+then derive its public key with `nix key convert-secret-to-public`. Set
+`release-cache.json` to an object with `url` (the HTTPS read URL) and `publicKey`
+(the exact public key). Review this public configuration through a PR. Never
+commit the private key, provider credentials or a URL containing credentials.
+
+Configure the release builder environment once with
+`NEXOS_CACHE_WRITE_URL` (a `file://` store or `s3://` bucket) and
+`NEXOS_CACHE_SIGNING_KEY_FILE` (absolute path to the private key, mode 0600).
+The publisher checks that the key matches the public release configuration,
+builds only repository-defined closures (not personal machine configurations),
+and copies their signed paths. It checks recursively through the **read**
+endpoint before pushing. The usual `./actualizar_nexos.sh` remains the entry point.
+The standard NixOS cache remains enabled. The first upgrade that installs the
+public settings may still build locally; subsequent updates use the cache.
+
+There are four targets: `.#server`, `.#desktop`, `.#server-nes`,
+`.#desktop-nes`. These are generic installed closures rather than ISOs.
+Host-specific configurations, alternate kernels, and machine-generated GPU
+configurations may have uncached dependencies; do not publish proprietary
+driver binaries without verifying redistribution rights. Preserve rollback,
+do not disable Nix signature verification, and retain cached paths for
+supported releases. Do not let unauthenticated clients write to the cache.
+
+Acceptance before enabling for the fleet: run the publisher against a new
+candidate and verify its remote signatures; update an enrolled representative
+client with an empty relevant cache, measure substitution vs build and elapsed
+time, verify boot and rollback. For non-package stable releases, prewarm their
+exact reviewed commit before promotion as well (the administrator's
+`python3 actualizar_nexos.py --cache-only` verifies the cache without pushing); a required CI release gate
+needs the provisioned cache and builder credentials, not a bypassing merge.
+
 ### Publish a stable release
 
-From the verified release commit in the NexOS checkout, push to `stable`. Enrolled clients apply the release at their next check.
+From the verified release commit in the NexOS checkout, push to `stable`. Enrolled clients apply the release at their next check. With a release cache configured, first run `python3 actualizar_nexos.py --cache-only` from that exact clean commit; the direct Git command by itself does not prepare or verify binaries.
 
 ```bash
 git push origin HEAD:refs/heads/stable

@@ -34,7 +34,7 @@ import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
 
@@ -368,6 +368,76 @@ def validate_candidate(root):
     return verified_commit
 
 
+FLAVORS = ("server", "desktop", "server-nes", "desktop-nes")
+
+
+def publish_binary_cache(root):
+    """Build public, canonical system closures; never copy the maintainer's system."""
+    config_path = root / "release-cache.json"
+    cache = json.loads(config_path.read_text()) if config_path.is_file() else None
+    if cache is None:
+        print("Caché binaria NexOS no configurada; esta publicación no precalienta binarios.", flush=True)
+        return False
+    if not isinstance(cache, dict) or set(cache) != {"url", "publicKey"}:
+        raise UpdateError("release-cache.json debe contener url y publicKey.")
+    url, public_key = cache["url"], cache["publicKey"]
+    if not isinstance(url, str) or not isinstance(public_key, str):
+        raise UpdateError("Configuración de caché inválida.")
+    parsed = urlsplit(url)
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username
+            or parsed.password or parsed.query or parsed.fragment or any(c.isspace() for c in url)):
+        raise UpdateError("La URL pública de caché debe ser HTTPS sin credenciales.")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+:[A-Za-z0-9+/]{43}=", public_key):
+        raise UpdateError("La clave pública de caché debe ser una clave Ed25519 de Nix.")
+    write_url = os.environ.get("NEXOS_CACHE_WRITE_URL", "")
+    key_path = os.environ.get("NEXOS_CACHE_SIGNING_KEY_FILE", "")
+    if not write_url or not key_path:
+        raise UpdateError("Faltan NEXOS_CACHE_WRITE_URL y NEXOS_CACHE_SIGNING_KEY_FILE; no se publicará stable.")
+    key = Path(key_path).expanduser().resolve()
+    if (not key.is_file() or key.is_relative_to(root.resolve())
+            or key.stat().st_mode & 0o077):
+        raise UpdateError("La clave privada debe ser un archivo privado (0600), fuera del checkout.")
+    target = urlsplit(write_url)
+    if (target.scheme not in ("s3", "file") or target.username or target.password
+            or target.fragment or any(c.isspace() for c in write_url)
+            or (target.scheme == "file" and (target.netloc or not target.path.startswith("/")))
+            or (target.scheme == "s3" and not target.hostname)):
+        raise UpdateError("Destino de caché inválido: use file:// o s3:// sin credenciales en la URL.")
+    params = parse_qsl(target.query, keep_blank_values=True, strict_parsing=True)
+    if any(name not in {"region", "endpoint", "profile", "compression", "scheme"} for name, _ in params):
+        raise UpdateError("Parámetro de destino de caché no permitido; use credenciales del proveedor fuera de la URL.")
+    with key.open("rb") as secret:
+        verified_key = subprocess.run(NIX + ["key", "convert-secret-to-public"], cwd=root,
+                                      stdin=secret, stdout=subprocess.PIPE, check=True,
+                                      text=True).stdout.strip()
+    if verified_key != public_key:
+        raise UpdateError("La clave privada no corresponde a la clave pública de release-cache.json.")
+    params.append(("secret-key", str(key)))
+    destination = urlunsplit(target._replace(query=urlencode(params)))
+    # Keep build results rooted until all copies and remote checks finish.
+    # The ephemeral links are outside the clean candidate checkout.
+    with tempfile.TemporaryDirectory(prefix="nexos-release-cache-") as work:
+        outputs = []
+        for flavor in FLAVORS:
+            print(f"Preparando binarios: {flavor}...", flush=True)
+            result = run(NIX + ["build", "--no-update-lock-file", "--out-link",
+                                str(Path(work) / flavor), "--print-out-paths", f".#{flavor}"],
+                         root, capture=True)
+            if not result or not re.fullmatch(r"/nix/store/[a-z0-9]{32}-[^/\s]+", result):
+                raise UpdateError(f"Salida de la construcción de {flavor} inválida.")
+            outputs.append(result)
+        print("Publicando los binarios firmados en la caché...", flush=True)
+        run(NIX + ["copy", "--to", destination, *outputs], root)
+        # Verify the same read endpoint clients will use (not just the write bucket).
+        # No local-store trust or disabled signature checks.
+        print("Comprobando firmas y disponibilidad de las cuatro clausuras...", flush=True)
+        run(NIX + ["store", "verify", "--store", url, "--recursive", "--no-contents",
+                   "--sigs-needed", "1", "--option", "trusted-public-keys", public_key,
+                   "--refresh", *outputs], root)
+    print("Caché de las cuatro ediciones verificada.", flush=True)
+    return True
+
+
 def publish_candidate(root, verified_commit):
     if (not isinstance(verified_commit, str) or not re.fullmatch(r"[0-9a-f]{40}", verified_commit)
             or git_probe(root, "rev-parse", "HEAD") != verified_commit
@@ -376,6 +446,10 @@ def publish_candidate(root, verified_commit):
     urls = git_probe(root, "remote", "get-url", "--push", "--all", "origin")
     if not urls or any(not is_nexos_url(url) for url in urls.splitlines()):
         raise UpdateError("El destino de push de origin no es robotmindio/nexos.")
+    publish_binary_cache(root)
+    if (git_probe(root, "rev-parse", "HEAD") != verified_commit
+            or git_probe(root, "status", "--porcelain") != ""):
+        raise UpdateError("La candidata cambió durante la preparación de la caché.")
     print(f"Publicando {verified_commit} en robotmindio/nexos:{TARGET_BRANCH}...", flush=True)
     try:
         run(["git", "push", "--no-follow-tags", "origin",
@@ -389,6 +463,22 @@ def publish_candidate(root, verified_commit):
 
 
 def main():
+    if sys.argv[1:] == ["--cache-only"]:
+        try:
+            root = known_repository(Path.cwd())
+            if root is None or git_probe(root, "status", "--porcelain") != "":
+                raise UpdateError("Ejecute --cache-only desde un checkout NexOS limpio.")
+            revision = run(["git", "rev-parse", "HEAD"], root, capture=True)
+            if not publish_binary_cache(root):
+                raise UpdateError("No se ha configurado la caché de release.")
+            if (git_probe(root, "rev-parse", "HEAD") != revision
+                    or git_probe(root, "status", "--porcelain") != ""):
+                raise UpdateError("El checkout cambió durante la preparación de la caché.")
+            print(f"Caché preparada para {revision}; no se ha publicado stable.", flush=True)
+            return 0
+        except (UpdateError, subprocess.CalledProcessError, OSError, ValueError) as error:
+            print(f"ERROR: {error}", file=sys.stderr)
+            return 1
     if len(sys.argv) != 1:
         print("Este script se ejecuta sin argumentos: python3 actualizar_nexos.py", file=sys.stderr)
         return 2

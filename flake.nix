@@ -162,6 +162,8 @@
       };
 
       packages.${system} = rec {
+        # Canonical installed closures (not host-specific configurations or ISO images).
+        inherit (installedClosures) server desktop server-nes desktop-nes;
         nexos-recovery = nixpkgs.legacyPackages.${system}.callPackage ./profiles/recovery-package.nix { };
         nexos-workspaces = nixpkgs.legacyPackages.${system}.callPackage ./profiles/workspaces-runtime.nix { };
         nexos-workspaces-ui = nixpkgs.legacyPackages.${system}.callPackage ./profiles/workspaces-ui {
