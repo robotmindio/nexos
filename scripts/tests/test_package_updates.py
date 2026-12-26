@@ -210,12 +210,7 @@ class Fixture:
     def invoke(self, expected):
         previous_cwd = Path.cwd()
         output = io.StringIO()
-        state_path = self.state_dir / "nexos-updater/state.json"
-        previous_state = self.state if state_path.exists() else None
-        expected_base = (previous_state["base"] if previous_state
-                         and previous_state.get("target_branch") == "stable"
-                         and previous_state["phase"] in {"preparing", "checking", "publishing"}
-                         else git(self.remote, "rev-parse", "stable"))
+        expected_base = git(self.remote, "rev-parse", "stable")
         original_which = updater.shutil.which
         env = {
             "PATH": os.environ["PATH"], "HOME": str(self.home),
@@ -270,7 +265,7 @@ class Fixture:
         assert len(self.downloads) == downloads
         for args, _ in self.calls[start:]:
             assert not (args[0] == "nix" and ("update" in args or "prefetch-file" in args)), args
-            assert not (args[0] == "git" and args[1] in {"ls-remote", "fetch", "clone", "worktree"}), args
+            assert not (args[0] == "git" and args[1] in {"ls-remote", "clone", "worktree"}), args
 
 
 
@@ -478,13 +473,55 @@ class PackageUpdaterTests(unittest.TestCase):
         self.assertEqual(fixture.state["phase"], "publishing")
         remote_commit = git(fixture.remote, "rev-parse", "stable")
         self.assertNotIn(remote_commit, {fixture.stable, fixture.state["verified_commit"]})
-        start = len(fixture.calls)
-        self.assertEqual(fixture.invoke(1), candidate)
-        self.assertFalse(any(args[0] == "nix" for args, _ in fixture.calls[start:]))
-        self.assertEqual(git(fixture.remote, "rev-parse", "stable"), remote_commit)
+        old_state = fixture.state
+        old_head = git(candidate, "rev-parse", "HEAD")
+        fresh = fixture.invoke(0)
+        self.assertNotEqual(fresh, candidate)
+        self.assertEqual(git(candidate, "rev-parse", "HEAD"), old_head)
+        self.assertEqual(fixture.state["base"], remote_commit)
+        self.assertTrue((fresh / "concurrent.txt").is_file())
+        self.assertTrue(any(json.loads(path.read_text()) == old_state
+                            for path in (fixture.state_dir / "nexos-updater").glob("previous-state-*.json")))
+        fixture.check_published(fresh)
         for args, _ in fixture.calls:
             if args[:2] == ["git", "push"]:
                 self.assertFalse(any(arg.startswith("--force") or arg.startswith("+") for arg in args))
+
+    def test_failed_candidate_restarts_from_new_stable_preserving_local_edits(self):
+        for phase in ("preparing", "checking"):
+            with self.subTest(phase=phase):
+                fixture = Fixture(self.temp, "stale-" + phase)
+                if phase == "preparing":
+                    fixture.fail_amo = 1
+                else:
+                    fixture.fail_tests = 1
+                old = fixture.invoke(1)
+                old_state = fixture.state
+                self.assertEqual(old_state["phase"], phase)
+                old_head = git(old, "rev-parse", "HEAD")
+                (old / "local-review.txt").write_text("Keep my work.\n")
+                (old / "nexos.nix").write_text("{} # local edit\n")
+                old_status = git(old, "status", "--porcelain")
+                # Simulate a fix merged into stable while the candidate was failing.
+                upstream = fixture.base / "upstream-fix"
+                git(fixture.base, "clone", "--quiet", "--branch", "stable", str(fixture.remote), str(upstream))
+                git(upstream, "config", "user.name", "Release maintainer")
+                git(upstream, "config", "user.email", "release@example.invalid")
+                (upstream / "fixed-test.txt").write_text("Updated test fixture.\n")
+                git(upstream, "add", "fixed-test.txt")
+                git(upstream, "commit", "--quiet", "-m", "Fix regression in stable")
+                git(upstream, "push", "--quiet", "origin", "stable")
+                fresh = fixture.invoke(0)
+                self.assertNotEqual(fresh, old)
+                self.assertEqual(git(old, "rev-parse", "HEAD"), old_head)
+                self.assertEqual(git(old, "status", "--porcelain"), old_status)
+                self.assertEqual((old / "local-review.txt").read_text(), "Keep my work.\n")
+                self.assertEqual((old / "nexos.nix").read_text(), "{} # local edit\n")
+                self.assertTrue((fresh / "fixed-test.txt").is_file())
+                self.assertFalse((fresh / "local-review.txt").exists())
+                self.assertTrue(any(json.loads(path.read_text()) == old_state
+                                    for path in (fixture.state_dir / "nexos-updater").glob("previous-state-*.json")))
+                fixture.check_published(fresh)
 
     def test_bad_xpi_hash_is_rejected_before_rewriting_pin(self):
         fixture = Fixture(self.temp, "bad-xpi")

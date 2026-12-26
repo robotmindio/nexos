@@ -9,7 +9,8 @@ También se puede ejecutar con python3 actualizar_nexos.py si ya están disponib
 
 Localiza robotmindio/nexos por su remoto origin o clona explícitamente stable
 en ~/nexos. Si esa carpeta está ocupada, utiliza su carpeta privada de datos.
-Una ejecución interrumpida se reanuda automáticamente al ejecutar lo mismo.
+Una ejecución interrumpida se reanuda si stable no cambió. Si stable avanzó,
+se conserva la candidata anterior y se prepara una nueva desde stable.
 
 Requiere Git con acceso de escritura al repositorio, Python 3.10+ y Nix con
 acceso a red. Los paquetes provienen de nixos-unstable. Tras evaluar la candidata
@@ -134,6 +135,13 @@ def save_state(path, state):
             os.unlink(temporary)
 
 
+def archive_state(path):
+    fd, archived = tempfile.mkstemp(prefix="previous-state-", suffix=".json", dir=path.parent)
+    os.close(fd)
+    os.replace(path, archived)
+    return archived
+
+
 def load_pending_state(path):
     if not path.exists():
         return None
@@ -143,9 +151,7 @@ def load_pending_state(path):
     if not isinstance(state, dict):
         raise UpdateError(f"Estado de actualización inválido: {path}")
     if state.get("target_branch") != TARGET_BRANCH:
-        fd, archived = tempfile.mkstemp(prefix="previous-state-", suffix=".json", dir=path.parent)
-        os.close(fd)
-        os.replace(path, archived)
+        archived = archive_state(path)
         print(f"Estado anterior conservado en {archived}; comenzando desde {TARGET_BRANCH}.", flush=True)
         return None
     if state.get("phase") == "published":
@@ -404,12 +410,22 @@ def main():
         state = load_pending_state(state_path)
         if state is not None:
             repo, root = Path(state["repo"]), Path(state["worktree"])
-            print(f"Reanudando automáticamente: {root} ({state['phase']})", flush=True)
         else:
             repo = locate_repository(data_dir)
-            print(f"Repositorio detectado: {repo}\nRama de NexOS: {TARGET_BRANCH}", flush=True)
-            run(["git", "fetch", "origin", f"refs/heads/{TARGET_BRANCH}"], repo)
-            base = run(["git", "rev-parse", "FETCH_HEAD"], repo, capture=True)
+        print(f"Repositorio detectado: {repo}\nRama de NexOS: {TARGET_BRANCH}", flush=True)
+        run(["git", "fetch", "origin", f"refs/heads/{TARGET_BRANCH}"], repo)
+        base = run(["git", "rev-parse", "FETCH_HEAD"], repo, capture=True)
+        if state is not None and state["base"] != base:
+            # A retained candidate may contain outdated tests or user edits.
+            # Keep it intact; regenerate and validate against the current release.
+            archived = archive_state(state_path)
+            print(f"{TARGET_BRANCH} cambió; candidata anterior conservada en {root}. "
+                  f"Estado guardado en {archived}.", flush=True)
+            state = None
+            root = None
+        if state is not None:
+            print(f"Reanudando automáticamente: {root} ({state['phase']})", flush=True)
+        else:
             candidate_parent = repo.parent / (repo.name + "-updates")
             candidate_parent.mkdir(exist_ok=True)
             root = Path(tempfile.mkdtemp(prefix="candidate-", dir=candidate_parent))
