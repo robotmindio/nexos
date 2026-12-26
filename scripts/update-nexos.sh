@@ -266,6 +266,16 @@ if ! is_stable_lock "$staged/flake.lock"; then
     result_message='The updated lock does not point to the NexOS stable channel.'
     exit 1
 fi
+# The dispatcher selected an immutable stable revision before running us.
+# If stable advanced meanwhile, do not use an older updater for the new release.
+expected_release=${NEXOS_EXPECTED_RELEASE:-${NEXOS_PACKAGE_RELEASE:-}}
+if [[ -n $expected_release ]]; then
+    staged_revision=$(jq -er '.nodes[.nodes[.root].inputs.nexos].locked.rev' "$staged/flake.lock")
+    if [[ $staged_revision != "$expected_release" ]]; then
+        result_message='Stable changed while preparing the updater. Run sudo update-nexos again.'
+        exit 1
+    fi
+fi
 if cmp -s "$config/flake.lock" "$staged/flake.lock"; then
     # A machine running an older updater installs this release first. Its next
     # check can prepare the NVIDIA boot separately from live activation.

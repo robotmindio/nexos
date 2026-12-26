@@ -193,6 +193,8 @@ class UpdateProgressTest(unittest.TestCase):
         output = (self.root / (name + ".output")).open("w")
         environment = {**self.environment, "NEXOS_TEST_RUN": name}
         environment.update({"NEXOS_TEST_" + key: str(value) for key, value in settings.items()})
+        if "EXPECTED_RELEASE" in settings:
+            environment["NEXOS_EXPECTED_RELEASE"] = settings["EXPECTED_RELEASE"]
         process = subprocess.Popen([str(self.update)], env=environment, stdout=output,
                                    stderr=subprocess.STDOUT, start_new_session=True)
         self.processes.append((process, output))
@@ -334,6 +336,15 @@ class UpdateProgressTest(unittest.TestCase):
         ):
             self.assert_phase(process, command, phase, argument)
         self.assertEqual(json.loads((self.config / "flake.lock").read_text())["nodes"]["nexos"]["locked"]["rev"], "b" * 40)
+        self.assert_lock_free()
+
+    def test_dispatcher_refuses_release_changed_during_fetch(self):
+        process = self.start(NEW_RELEASE="yes", EXPECTED_RELEASE="a" * 40)
+        completed = self.finish(process, 1)
+        self.assertIn("Stable changed", completed["message"])
+        self.assertEqual((self.config / "flake.lock").read_bytes(), self.initial_lock)
+        self.assertFalse(any(event["command"] == "nixos-rebuild" for event, _ in self.events(process)))
+        self.assertFalse(any(event["command"] == "backup" and event["args"][0] == "_begin" for event,_ in self.events(process)))
         self.assert_lock_free()
 
     def test_failed_fetch_preserves_phase_exit_status_and_configuration(self):

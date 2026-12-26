@@ -6,6 +6,8 @@ on:
       - 'scripts/nexos-system-backup.py'
       - 'scripts/tests/test_system_backup.py'
       - 'scripts/update-nexos.sh'
+      - 'scripts/update-nexos-launcher.sh'
+      - 'scripts/tests/test_update_launcher.py'
       - 'scripts/tests/test_update_progress.py'
       - 'profiles/update-package.nix'
       - 'profiles/updates.nix'
@@ -25,6 +27,7 @@ jobs:
       - name: Exercise backup and updater transactions
         run: |
           python3 -m unittest discover -s scripts/tests -p test_system_backup.py -v
+          python3 -m unittest discover -s scripts/tests -p test_update_launcher.py -v
           python3 -m unittest discover -s scripts/tests -p test_update_progress.py -v
       - uses: cachix/install-nix-action@2126ae7fc54c9df00dd18f7f18754393182c73cd # v31.9.1
         with:
@@ -34,7 +37,7 @@ jobs:
             cores = 4
       - name: Qualify standalone package entry points
         run: |
-          nix build --no-link --no-update-lock-file .#update-nexos .#nexos-system-backup
+          nix build --no-link --no-update-lock-file .#update-nexos .#update-nexos-launcher .#nexos-system-backup
           nix run --no-update-lock-file .#nexos-system-backup -- --help
           if nix run --no-update-lock-file .#update-nexos 2>update-error; then
             exit 1
