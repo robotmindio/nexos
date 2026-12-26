@@ -2,6 +2,11 @@
 
 {
   options.nexos = {
+    initialTimeZone = lib.mkOption {
+      type = lib.types.nullOr (lib.types.strMatching "[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*");
+      default = null;
+      description = "Initial timezone selected at installation; an explicit time.timeZone remains authoritative.";
+    };
     flavor = lib.mkOption {
       type = lib.types.enum [ "server" "desktop" "server-nes" "desktop-nes" ];
       default = "server";
@@ -55,6 +60,24 @@
     # Use the same package for login shells and the global Zsh configuration.
     users.defaultUserShell = lib.mkIf config.programs.zsh.enable
       (lib.mkOverride 900 config.programs.zsh.package);
+
+    system.activationScripts.nexosInitialTimeZone = lib.mkIf
+      (config.nexos.initialTimeZone != null && config.time.timeZone == null) {
+        deps = [ "etc" ];
+        text = ''
+          # Let etc cleanup retire a previous declarative symlink first.
+          # Never overwrite a zone selected subsequently through timedated.
+          if [ ! -e /etc/localtime ] && [ ! -L /etc/localtime ]; then
+            zone=${lib.escapeShellArg "/etc/zoneinfo/${config.nexos.initialTimeZone}"}
+            if [ -f "$zone" ] && [ "$(${lib.getExe' pkgs.coreutils "head"} -c 4 -- "$zone")" = TZif ]; then
+              ${lib.getExe' pkgs.coreutils "ln"} -s -- "$zone" /etc/localtime
+            else
+              echo 'The initial NexOS timezone is not available.' >&2
+              false
+            fi
+          fi
+        '';
+      };
 
     environment.etc."nexos-release".text = ''
       NAME=NexOS

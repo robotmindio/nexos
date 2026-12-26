@@ -136,6 +136,34 @@
       # Check installed compositions: Calamares enables pkexec on live media
       # and would otherwise hide a missing desktop authorization dependency.
       checks.${system} = (import ./tests/first-shell.nix { inherit self nixpkgs system; }) // {
+        mutable-timezone = import ./tests/timezone.nix { inherit self nixpkgs system; };
+        timezone-desktop-policy =
+          let
+            lib = nixpkgs.lib;
+            rule = ''if (action.id == "org.freedesktop.timedate1.set-timezone" && subject.active && subject.local)'';
+            verify = edition:
+              let
+                host = installedSystem edition false;
+                mutable = host.config;
+                fixed = (host.extendModules { modules = [{ time.timeZone = "Asia/Makassar"; }]; }).config;
+              in lib.assertMsg (
+                mutable.time.timeZone == null
+                && lib.hasInfix rule mutable.security.polkit.extraConfig
+                && !lib.hasInfix rule fixed.security.polkit.extraConfig
+              ) "Invalid mutable timezone authorization for ${edition}.";
+          in
+          assert lib.all verify [ "desktop" "desktop-nes" ];
+          nixpkgs.legacyPackages.${system}.runCommand "nexos-timezone-desktop-policy" { } ''
+            touch "$out"
+          '';
+        timezone-installer = nixpkgs.legacyPackages.${system}.runCommand "nexos-timezone-installer" { } ''
+          for package in ${desktop.pkgs.calamares-nixos-extensions} ${desktopNes.pkgs.calamares-nixos-extensions}; do
+            installer="$package/lib/calamares/modules/nixos/main.py"
+            grep -F 'nexos.initialTimeZone = "@@timezone@@";' "$installer"
+            if grep -F 'time.timeZone = "@@timezone@@";' "$installer"; then exit 1; fi
+          done
+          touch "$out"
+        '';
         installed-flavor-authorization =
           let
             verify = edition:

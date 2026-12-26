@@ -267,6 +267,25 @@ def portable_setup(value):
     return result
 
 
+def effective_setup(value, localtime=Path("/etc/localtime"), zoneinfo=Path("/etc/zoneinfo")):
+    """Capture the active zone, not the installer's initial selection."""
+    setup = portable_setup(value)
+    try:
+        target = localtime.readlink()
+        absolute = target if target.is_absolute() else localtime.parent / target
+        zone = Path(os.path.normpath(absolute)).relative_to(zoneinfo).as_posix()
+        if personal.line_value(zone, 128) and SETUP_FIELDS["timeZone"].fullmatch(zone):
+            with (zoneinfo / zone).open("rb") as source:
+                if source.read(4) == b"TZif":
+                    setup["timeZone"] = zone
+    except FileNotFoundError:
+        if not localtime.is_symlink() and not localtime.exists():
+            setup.setdefault("timeZone", "UTC")
+    except (OSError, ValueError):
+        pass
+    return setup
+
+
 def trusted_json(path):
     try:
         with path.open("rb") as source:
@@ -570,7 +589,7 @@ class Enrollment:
         if selection:
             data = personal.backup_selected_data(repo, selection, "--host", f"nexos-{device}")
         system = trusted_json(Path("/etc/nexos-recovery-system.json"))
-        setup = portable_setup(system)
+        setup = effective_setup(system)
         point = {
             "version": 1, "scope": "user", "createdAt": now(), "deviceId": device, "device": config["device"],
             "flavor": manifest["flavor"], "revision": official_revision(system), "settings": settings,

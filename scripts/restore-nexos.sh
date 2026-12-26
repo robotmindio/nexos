@@ -234,11 +234,25 @@ write_recovery_setup() {
     local config=$1
     install -m 0644 "$work/setup.json" "$config/recovery-settings.json"
     cat > "$config/recovery-settings.nix" <<'NIX'
-{ lib, pkgs, ... }:
+{ config, lib, pkgs, options, ... }:
 let
   preferences = builtins.fromJSON (builtins.readFile ./recovery-settings.json);
 in
-lib.optionalAttrs (preferences ? timeZone) { time.timeZone = preferences.timeZone; }
+lib.optionalAttrs (preferences ? timeZone) {
+  # Recovery can install an older pinned release. Use the standard NixOS
+  # mutable mechanism rather than requiring a new NexOS-specific option.
+  systemd.tmpfiles.rules = lib.mkIf (config.time.timeZone == null) [
+    "L /etc/localtime - - - - /etc/zoneinfo/${preferences.timeZone}"
+  ];
+  security.polkit.extraConfig = lib.mkIf (config.services.desktopManager.plasma6.enable && config.time.timeZone == null
+    && !(lib.hasAttrByPath [ "nexos" "initialTimeZone" ] options)) ''
+    polkit.addRule(function(action, subject) {
+      if (action.id == "org.freedesktop.timedate1.set-timezone" && subject.active && subject.local) {
+        return polkit.Result.YES;
+      }
+    });
+  '';
+}
 // lib.optionalAttrs (preferences ? defaultLocale) { i18n.defaultLocale = preferences.defaultLocale; }
 // lib.optionalAttrs (preferences ? keyMap) { console.keyMap = preferences.keyMap; }
 NIX

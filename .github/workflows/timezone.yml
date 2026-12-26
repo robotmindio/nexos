@@ -1,0 +1,59 @@
+name: NexOS timezone
+on:
+  pull_request:
+    branches: [stable]
+    paths:
+      - 'nexos.nix'
+      - 'profiles/plasma.nix'
+      - 'profiles/live-plasma.nix'
+      - 'scripts/restore-nexos.sh'
+      - 'scripts/nexos-recovery.py'
+      - 'scripts/tests/test_recovery.py'
+      - 'tests/timezone.nix'
+      - 'flake.nix'
+      - 'flake.lock'
+      - '.github/workflows/timezone.yml'
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Validate backup and restore timezone handling
+        run: |
+          bash -n scripts/restore-nexos.sh
+          python3 -m unittest discover -s scripts/tests -p test_recovery.py -v
+      - uses: cachix/install-nix-action@2126ae7fc54c9df00dd18f7f18754393182c73cd # v31.9.1
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            max-jobs = 1
+            cores = 4
+      - name: Build actual installer modules and evaluate desktop authorization
+        run: nix build --no-link --no-update-lock-file .#checks.x86_64-linux.timezone-installer .#checks.x86_64-linux.timezone-desktop-policy
+      - name: Evaluate actual generated portable settings against old and new modules
+        run: |
+          tmp=$(mktemp -d)
+          sed -n '/<<.NIX.$/,/^NIX$/p' scripts/restore-nexos.sh | awk '/^\{ config, lib, pkgs, options, \.\.\. \}:$/ {p=1} p && /^NIX$/ {exit} p {print}' > "$tmp/recovery-settings.nix"
+          test -s "$tmp/recovery-settings.nix"
+          echo '{"timeZone":"Asia/Makassar","defaultLocale":"en_US.UTF-8"}' > "$tmp/recovery-settings.json"
+          cat > "$tmp/eval.nix" <<'NIX'
+          let
+            f = builtins.getFlake ("path:" + builtins.getEnv "GITHUB_WORKSPACE");
+            n = f.inputs.nixpkgs;
+            build = modules: (n.lib.nixosSystem { system = "x86_64-linux"; inherit modules; }).config;
+            old = build [ ./recovery-settings.nix { services.desktopManager.plasma6.enable = true; } ];
+            current = build [ ./recovery-settings.nix f.nixosModules.desktop ];
+            rule = "org.freedesktop.timedate1.set-timezone";
+            verifies = cfg: cfg.time.timeZone == null && builtins.elem "L /etc/localtime - - - - /etc/zoneinfo/Asia/Makassar" cfg.systemd.tmpfiles.rules;
+          in assert verifies old && verifies current;
+             assert n.lib.hasInfix rule old.security.polkit.extraConfig && n.lib.hasInfix rule current.security.polkit.extraConfig;
+             true
+          NIX
+          nix eval --impure --json --file "$tmp/eval.nix" | grep -Fx true
+      - name: Boot NixOS, change zone, reapply, reboot and migrate fixed VM
+        run: nix build --no-link --no-update-lock-file -L .#checks.x86_64-linux.mutable-timezone

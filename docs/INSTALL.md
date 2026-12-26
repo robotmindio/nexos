@@ -63,6 +63,40 @@ Select your flavor in the USB boot menu and connect to the internet once the liv
 
 When installation is complete, reboot and remove the installation media.
 
+### Time zone settings
+
+Both desktop installers save the chosen zone as `nexos.initialTimeZone`, a seed
+rather than a permanent lock. Open **System Settings → Date & Time** to change
+it later; the chosen zone is retained across normal boots and updates. An
+administrator may still declare `time.timeZone` for a deliberately fixed host.
+
+For a desktop installed before this change, first install the new stable release:
+
+```bash
+sudo update-nexos
+sudo nexos-system-backup save
+sudoedit /etc/nixos/configuration.nix
+```
+
+Replace the installer-generated `time.timeZone = "…";` declaration with
+`nexos.initialTimeZone = "…";`, retaining its exact zone. If it was a custom or
+intentionally fixed configuration, do not change it implicitly. For an older
+restored installation, make the equivalent change only in the generated
+`recovery-settings.nix` (replace `time.timeZone = preferences.timeZone;` with
+`nexos.initialTimeZone = preferences.timeZone;`). Apply and verify:
+
+```bash
+sudo nixos-rebuild switch --flake path:/etc/nixos#nexos
+timedatectl status
+```
+
+Now change the zone using Date & Time and verify it again. A normal stable
+update intentionally changes only the release lock, so an existing explicit
+administrator configuration is never silently rewritten. If the rebuild fails,
+restore the verified system backup; do not remove `/etc/localtime` or bypass
+backup checks.
+
+
 ### NVIDIA graphics
 
 The guided Desktop and Desktop Nes installations select a driver for supported
