@@ -391,6 +391,59 @@ class SystemBackupTest(unittest.TestCase):
             self.history.retain()
         self.assertEqual({entry["id"] for entry in self.history.entries()}, protected)
 
+    def test_upgrade_and_restore_tree_rejected_by_old_validator(self):
+        # A pre-existing v1 restore point remains readable; the running helper
+        # must be able to capture valid ordinary names and larger trees.
+        prior = self.history.save()
+        nested = self.paths.config / ".local settings"
+        nested.mkdir()
+        special = nested / "configuración + prueba.nix"
+        special.write_text("preserve precisely")
+        for number in range(300):
+            (nested / f"config-{number}.nix").write_text(str(number))
+        original = backup.read_config(self.paths.config)
+        self.assertGreater(len(original), 256)
+        self.assertEqual(self.history.read_entry(prior["id"])["digest"], prior["digest"])
+        # Begin the actual transaction, then stand in for Nix activation.
+        self.history.begin("update", self.stage("b"))
+        pending = self.history.state["pending"]
+        before = self.history.read_entry(pending["before"])
+        self.assertEqual(before["tree"], original)
+        self.assertTrue(self.history.restorable(before))
+        self.set_system(self.b, "current", "profile")
+        self.history.commit()
+        self.assertEqual(backup.source_revision(backup.read_config(self.paths.config)), "b" * 40)
+        self.assertEqual(special.read_text(), "preserve precisely")
+        self.history.restore(before["id"])
+        self.assertEqual(backup.read_config(self.paths.config), original)
+        self.set_system(self.a)
+        self.history.guard()
+        self.assertIsNone(self.history.state["pending"])
+        artifact = io.BytesIO()
+        self.history.export(before["id"], artifact)
+        artifact.seek(0)
+        with tarfile.open(fileobj=artifact) as archive:
+            with archive.extractfile("nixos/.local settings/configuración + prueba.nix") as contents:
+                self.assertEqual(contents.read(), b"preserve precisely")
+
+    def test_new_limits_and_path_traversal_remain_rejected(self):
+        for unsafe in ("", ".", "..", "/absolute", "a/b", "a\0b", "x" * 256):
+            self.assertFalse(backup.valid_component(unsafe), repr(unsafe))
+        for name in (".git", "a b", "configuración.nix", "_temporary", "x" * 255):
+            self.assertTrue(backup.valid_component(name), name)
+        with patch.object(backup, "MAX_CONFIG_ENTRIES", 3):
+            (self.paths.config / "extra").touch()
+            with self.assertRaisesRegex(backup.BackupError, "3-entry backup limit"):
+                self.history.save()
+        self.assertIsNone(self.history.state["pending"])
+        snapshot = self.history.save()
+        snapshot["tree"]["../escape"] = snapshot["tree"]["flake.nix"]
+        snapshot["digest"] = backup.fingerprint(snapshot["tree"])
+        self.history.write_entry(snapshot)
+        with self.assertRaisesRegex(backup.BackupError, "invalid configuration path"):
+            self.history.export(snapshot["id"], io.BytesIO())
+        self.assertFalse((self.paths.config.parent / "escape").exists())
+
     def test_rejects_links_and_out_of_scope_stage_changes(self):
         link = self.paths.config / "parts.nix"
         link.symlink_to("flake.nix")
