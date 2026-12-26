@@ -35,14 +35,16 @@ pkgs.testers.runNixOSTest {
         machine.succeed(f"test $(timedatectl show --property=Timezone --value) = {zone}")
         machine.succeed(f"test $(readlink /etc/localtime) = /etc/zoneinfo/{zone}")
 
-    mutable.start()
+    mutable.start(allow_reboot=True)
     mutable.wait_for_unit("multi-user.target")
     check_zone(mutable, "Asia/Makassar")
     mutable.succeed("timedatectl set-timezone Asia/Jakarta")
     check_zone(mutable, "Asia/Jakarta")
     mutable.succeed("/run/current-system/bin/switch-to-configuration test")
     check_zone(mutable, "Asia/Jakarta")
+    boot_id = mutable.succeed("cat /proc/sys/kernel/random/boot_id").strip()
     mutable.reboot()
+    assert mutable.succeed("cat /proc/sys/kernel/random/boot_id").strip() != boot_id
     mutable.wait_for_unit("multi-user.target")
     check_zone(mutable, "Asia/Jakarta")
 
@@ -55,13 +57,15 @@ pkgs.testers.runNixOSTest {
     fixed.succeed("timedatectl set-timezone Asia/Jakarta")
     check_zone(fixed, "Asia/Jakarta")
 
-    restored.start()
+    restored.start(allow_reboot=True)
     restored.wait_for_unit("multi-user.target")
     check_zone(restored, "Asia/Makassar")
     restored.succeed("timedatectl set-timezone Asia/Jakarta")
     check_zone(restored, "Asia/Jakarta")
     restored.succeed("/run/current-system/bin/switch-to-configuration test")
+    boot_id = restored.succeed("cat /proc/sys/kernel/random/boot_id").strip()
     restored.reboot()
+    assert restored.succeed("cat /proc/sys/kernel/random/boot_id").strip() != boot_id
     restored.wait_for_unit("multi-user.target")
     check_zone(restored, "Asia/Jakarta")
   '';
