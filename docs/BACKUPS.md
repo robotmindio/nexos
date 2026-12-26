@@ -67,7 +67,17 @@ nexos-recovery restore --configured --yes --only-files POINT_ID
 
 Restore a system point from a backup-aware generation and restart. Import adds a personal restore point to the account's history so you can review it before applying.
 
-For a configuration-only entry, an administrator can use `sudo nexos-system-backup export SYSTEM_ID` to stream a verified tar archive for manual recovery. Its contents have the same sensitivity as `/etc/nixos`. Automatic system restore covers root-owned ordinary configuration files within the capture budget. A symlink, ACL, shared-writable file or oversized tree needs separate administrator backup.
+For a configuration-only entry, an administrator can use `sudo nexos-system-backup export SYSTEM_ID` to stream a verified tar archive for manual recovery. Its contents have the same sensitivity as `/etc/nixos`. Automatic system restore covers root-owned ordinary configuration files (including hidden files, spaces and Unicode names) within the capture budget. A symlink, ACL, shared-writable file or oversized tree needs separate administrator backup.
+
+### Recover from an old backup validator
+
+Older NexOS releases reject hidden names, many ordinary filenames, or more than 256 configuration entries before they can install an update. On an enrolled machine with that specific error, run the current stable updater from its Nix package once:
+
+```bash
+sudo nix run --refresh github:robotmindio/nexos/stable#update-nexos
+```
+
+This uses the current backup checker and the normal update transaction, including verified snapshots, the shared lock, and the retained boot fallback. Do not remove configuration files or bypass the backup. Once the update is applied, use `sudo update-nexos` as usual. If booting an older generation for a managed restore, the current checker is also available as `sudo nix run --refresh github:robotmindio/nexos/stable#nexos-system-backup -- restore --yes SYSTEM_ID`. Old checkers may not read or restore trees with names or counts outside their original limits; new checkers continue to read the existing history format. If a tree is still rejected because of ownership, links, depth, size, or the new entry budget, inspect the reported limitation before retrying.
 
 ## Include documents or server data
 
@@ -86,6 +96,6 @@ Data restore creates a new directory for review.
 
 ## Disk use
 
-The live system and local history work on ext4. System history accepts a configuration tree up to 8 MiB and keeps up to 12 points within 64 MiB, with the current and two earlier verified boot generations protected when available. Nix store space for those generations is additional. The personal repository keeps up to 20 points and has an 8 GiB storage budget, with temporary staging space budgeted separately. An unchanged personal scan reuses its previous result without writing a copy of your apps. Backups shows the stored history size.
+The live system and local history work on ext4. System history accepts a configuration tree up to 8 MiB and 4096 entries including directories and keeps up to 12 points within 64 MiB, with the current and two earlier verified boot generations protected when available. Nix store space for those generations is additional. The personal repository keeps up to 20 points and has an 8 GiB storage budget, with temporary staging space budgeted separately. An unchanged personal scan reuses its previous result without writing a copy of your apps. Backups shows the stored history size.
 
 Send large file backups to a separate device or object store. The scheduled operation reads selected files, and Restic reuses content already stored in the repository. Published recovery points retain their referenced settings and data snapshots. An incomplete attempt leaves previous points available. Keep those referenced snapshots when maintaining the repository with Restic.

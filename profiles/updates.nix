@@ -3,27 +3,12 @@
 let
   graphical = config.services.desktopManager.plasma6.enable;
   cache = builtins.fromJSON (builtins.readFile ../release-cache.json);
-  nexosSystemBackup = pkgs.writeShellApplication {
-    name = "nexos-system-backup";
-    runtimeInputs = [ pkgs.python3 config.nix.package config.systemd.package ];
-    text = ''
-      exec python3 ${../scripts/nexos-system-backup.py} "$@"
-    '';
-  };
+  inherit (pkgs.callPackage ./update-package.nix {
+    nix = config.nix.package;
+    systemd = config.systemd.package;
+  }) nexosSystemBackup updateNexos;
   nexosRecovery = pkgs.callPackage ./recovery-package.nix {
     nix = config.nix.package;
-  };
-  prepareGraphics = pkgs.callPackage ./graphics-package.nix {
-    nix = config.nix.package;
-  };
-  updateNexos = pkgs.writeShellApplication {
-    name = "update-nexos";
-    runtimeInputs = [ config.nix.package pkgs.nixos-rebuild-ng pkgs.coreutils pkgs.diffutils pkgs.gnused pkgs.jq pkgs.util-linux ];
-    runtimeEnv = {
-      NEXOS_SYSTEM_BACKUP = lib.getExe nexosSystemBackup;
-      NEXOS_PREPARE_GRAPHICS = lib.getExe prepareGraphics;
-    };
-    text = builtins.readFile ../scripts/update-nexos.sh;
   };
   nexosFlavor = pkgs.writeShellApplication {
     name = "nexos-flavor";

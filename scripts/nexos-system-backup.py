@@ -23,11 +23,11 @@ import tempfile
 
 MIB = 1024 * 1024
 MAX_CONFIG = 8 * MIB
+MAX_CONFIG_ENTRIES = 4096
 MAX_HISTORY = 64 * MIB
 MAX_ENTRIES = 12
 DISK_RESERVE = 512 * MIB
 ENTRY_ID = re.compile(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{16}")
-NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]{0,127}")
 GENERATION = re.compile(r"/nix/store/[0-9a-z]{32}-nixos-system-[A-Za-z0-9_.+-]+")
 REVISION = re.compile(r"[0-9a-f]{40}")
 PUBLIC_NAMES = {"configuration.nix", "hardware-configuration.nix", "flake.nix", "flake.lock"}
@@ -135,6 +135,16 @@ def plain_metadata(descriptor, info):
     return {"mode": stat.S_IMODE(info.st_mode), "group": info.st_gid}
 
 
+def valid_component(name):
+    """Allow ordinary Linux names without allowing path traversal."""
+    if not isinstance(name, str) or name in ("", ".", "..") or "/" in name or "\0" in name:
+        return False
+    try:
+        return len(os.fsencode(name)) <= 255
+    except UnicodeError:
+        return False
+
+
 def read_config(root):
     """Capture an ordinary root-owned tree without following links."""
     entries = {}
@@ -147,9 +157,11 @@ def read_config(root):
             raise BackupError("System configuration contains an unsupported directory.")
         entries[parent] = {"kind": "directory", **plain_metadata(descriptor, initial)}
         for name in sorted(os.listdir(descriptor)):
-            if not NAME.fullmatch(name) or len(entries) >= 256:
-                raise BackupError("System configuration has unsupported names or too many entries.")
             relative = f"{parent}/{name}" if parent else name
+            if not valid_component(name):
+                raise BackupError(f"Unsupported system configuration path: {ascii(relative)}.")
+            if len(entries) >= MAX_CONFIG_ENTRIES:
+                raise BackupError(f"System configuration exceeds the {MAX_CONFIG_ENTRIES}-entry backup limit (including directories).")
             info = os.stat(name, dir_fd=descriptor, follow_symlinks=False)
             if not owned(info):
                 raise BackupError("Only root-owned, non-shared system configuration is supported.")
@@ -561,7 +573,7 @@ class History:
         directories = []
         for relative, entry in sorted(tree.items(), key=lambda pair: (pair[0].count("/"), pair[0])):
             destination = temporary / relative
-            if relative and not all(NAME.fullmatch(part) for part in relative.split("/")):
+            if relative and not all(valid_component(part) for part in relative.split("/")):
                 raise BackupError("System backup contains an invalid configuration path.")
             if entry["kind"] == "directory":
                 if relative:
@@ -699,7 +711,7 @@ class History:
         snapshot = self.read_entry(identifier)
         members = []
         for name, node in snapshot["tree"].items():
-            if name and not all(NAME.fullmatch(part) for part in name.split("/")):
+            if name and not all(valid_component(part) for part in name.split("/")):
                 raise BackupError("System backup contains an invalid configuration path.")
             member = tarfile.TarInfo(f"nixos/{name}" if name else "nixos")
             member.mode = node["mode"]
