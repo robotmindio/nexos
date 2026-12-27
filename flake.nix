@@ -40,6 +40,10 @@
       };
       installedClosures = nixpkgs.lib.genAttrs [ "server" "desktop" "server-nes" "desktop-nes" ]
         (edition: (installedSystem edition false).config.system.build.toplevel);
+      nesEmacsFor = edition: nixpkgs.lib.findFirst
+        (p: (p.name or "") == "emacs-nox-with-nes-dotfiles")
+        (throw "Missing bundled Emacs in ${edition}")
+        (installedSystem edition false).config.environment.systemPackages;
       efiInstaller = (installedSystem "server" true).config.system.build.installBootLoader;
       liveModules = edition: graphical: [
         self.nixosModules.${edition}
@@ -136,6 +140,8 @@
       # Check installed compositions: Calamares enables pkexec on live media
       # and would otherwise hide a missing desktop authorization dependency.
       checks.${system} = (import ./tests/first-shell.nix { inherit self nixpkgs system; }) // {
+        emacs-clipboard = assert (nesEmacsFor "server-nes").outPath == (nesEmacsFor "desktop-nes").outPath;
+          import ./tests/emacs-clipboard.nix { pkgs = nixpkgs.legacyPackages.${system}; emacs = nesEmacsFor "desktop-nes"; };
         mutable-timezone = import ./tests/timezone.nix { inherit self nixpkgs system; };
         python-docs = import ./tests/python-docs.nix { inherit nixpkgs system installedSystem; };
         timezone-desktop-policy =
@@ -194,6 +200,7 @@
         # Publish only downstream outputs; reuse official NixOS builds.
         cache-kwin-desktop = desktop.pkgs.kdePackages.kwin;
         cache-kwin-desktop-nes = desktopNes.pkgs.kdePackages.kwin;
+        cache-nes-emacs = nesEmacsFor "desktop-nes";
         update-nexos = (nixpkgs.legacyPackages.${system}.callPackage ./profiles/update-package.nix {
           releaseRevision = self.rev or null;
         }).updateNexos;
