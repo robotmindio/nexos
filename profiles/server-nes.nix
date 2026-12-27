@@ -17,6 +17,7 @@ let
       siteLisp="$out/share/nexos/emacs-site"
       mkdir -p "$siteLisp"
       cat > "$siteLisp/site-start.el" <<'EOF'
+      ;;; -*- lexical-binding: t; -*-
       (load "${pkgs.emacs-nox}/share/emacs/site-lisp/site-start.el" nil t)
       (load "${dotfiles}/emacs/defaults.el" nil t)
       ;; Prefer the native Wayland clipboard even when Xwayland also exports

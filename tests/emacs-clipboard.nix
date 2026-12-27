@@ -1,6 +1,6 @@
 { pkgs, emacs }:
 pkgs.runCommand "nexos-emacs-clipboard" {
-  nativeBuildInputs = [ emacs pkgs.xclip pkgs.wl-clipboard pkgs.xorg.xorgserver pkgs.sway-unwrapped pkgs.dbus pkgs.util-linux ];
+  nativeBuildInputs = [ emacs pkgs.xclip pkgs.wl-clipboard pkgs.xorg.xorgserver pkgs.sway-unwrapped pkgs.util-linux ];
 } ''
   export HOME="$TMPDIR/home" XDG_RUNTIME_DIR="$TMPDIR/xdg" TERM=xterm-256color LC_ALL=C.UTF-8
   mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
@@ -43,6 +43,7 @@ pkgs.runCommand "nexos-emacs-clipboard" {
 
   run_emacs none
   ${emacs}/bin/emacs --batch --eval '(when (bound-and-true-p xclip-mode) (kill-emacs 1))'
+  echo 'Headless and batch kill ring: PASS'
 
   export DISPLAY=:88
   Xvfb "$DISPLAY" -screen 0 1024x768x24 -nolisten tcp > "$TMPDIR/xvfb.log" 2>&1 &
@@ -52,12 +53,13 @@ pkgs.runCommand "nexos-emacs-clipboard" {
   run_emacs xclip
   test "$(timeout 5 xclip -selection clipboard -o)" = "$(printf 'salida café\nline two')"
   SSH_CONNECTION=fixture run_emacs none
+  echo 'Real X11 copy/paste and SSH isolation: PASS'
 
   # Start a separate real headless Wayland compositor. DISPLAY remains set
   # to prove that in a mixed Wayland/Xwayland environment Wayland wins.
   printf 'xwayland disable\n' > "$TMPDIR/sway.conf"
   WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=1 WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
-    dbus-run-session -- sway --unsupported-gpu -c "$TMPDIR/sway.conf" > "$TMPDIR/sway.log" 2>&1 &
+    sway --unsupported-gpu -c "$TMPDIR/sway.conf" > "$TMPDIR/sway.log" 2>&1 &
   for i in $(seq 1 100); do
     socket=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -type s -name 'wayland-*' -print -quit)
     test -n "$socket" && break
@@ -71,5 +73,6 @@ pkgs.runCommand "nexos-emacs-clipboard" {
   # SSH never touches the system clipboard even when both displays exist.
   SSH_CONNECTION=fixture run_emacs none
   test "$(timeout 5 wl-paste -n)" = "$(printf 'salida café\nline two')"
+  echo 'Real Wayland copy/paste (preferred over X11) and SSH isolation: PASS'
   touch "$out"
 ''
