@@ -8,6 +8,7 @@ let
     rev = "fd7992b4ad6fe9474fda9796a870f9cb6f2a166f";
     hash = "sha256-f48ux/GSjZT96dhSouMNy/AgwtIHw072awG2kX9t/Qg=";
   };
+  emacsXclip = pkgs.emacs-nox.pkgs.elpaPackages.xclip;
   nesEmacs = pkgs.symlinkJoin {
     name = "emacs-nox-with-nes-dotfiles";
     paths = [ pkgs.emacs-nox ];
@@ -18,8 +19,27 @@ let
       cat > "$siteLisp/site-start.el" <<'EOF'
       (load "${pkgs.emacs-nox}/share/emacs/site-lisp/site-start.el" nil t)
       (load "${dotfiles}/emacs/defaults.el" nil t)
+      ;; Prefer the native Wayland clipboard even when Xwayland also exports
+      ;; DISPLAY. Keep the normal kill ring on plain consoles and over SSH.
+      (unless (or noninteractive (daemonp) (getenv "SSH_CONNECTION") (getenv "SSH_CLIENT") (getenv "SSH_TTY"))
+        (let* ((wayland (getenv "WAYLAND_DISPLAY"))
+               (runtime (getenv "XDG_RUNTIME_DIR"))
+               (method (cond
+                        ((and wayland (not (equal wayland ""))
+                              (or (file-name-absolute-p wayland) runtime)
+                              (file-exists-p (expand-file-name wayland runtime)))
+                         'wl-copy)
+                        ((and (getenv "DISPLAY") (not (equal (getenv "DISPLAY") "")))
+                         'xclip))))
+          (when method
+            (add-to-list 'load-path "${emacsXclip}/share/emacs/site-lisp/elpa/${emacsXclip.pname}-${emacsXclip.version}")
+            (require 'xclip)
+            (setq xclip-method method
+                  xclip-program (symbol-name method))
+            (xclip-mode 1))))
       EOF
       wrapProgram "$out/bin/emacs" \
+        --prefix PATH : ${lib.makeBinPath [ pkgs.wl-clipboard pkgs.xclip ]} \
         --run "export EMACSLOADPATH=\"$siteLisp:\''${EMACSLOADPATH-}\""
     '';
   };
