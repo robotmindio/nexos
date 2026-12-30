@@ -63,15 +63,21 @@ def valid_clock(now):
     return type(now) is int and 0 < now <= (1 << 53)
 
 
-def project(record, key, start, epoch):
+def within_epoch(record, grant, now):
+    """Both observed timestamps are inside the grant and not in the future."""
+    return (grant["start"] * 1_000_000 <= record["first_seen_us"] <= record["last_seen_us"]
+            < grant["expires"] * 1_000_000 and record["last_seen_us"] <= now * 1_000_000)
+
+
+def project(record, key, grant, now):
     """Strictly validate current collector contract, then construct a new allowlist."""
     try:
         collector.validate_record(record)
     except (collector.CollectionError, TypeError, ValueError, RecursionError) as exc:
         raise Invalid("invalid collector record") from exc
-    if record["severity"] not in ("critical", "error") or record["first_seen_us"] < start * 1_000_000:
+    if record["severity"] not in ("critical", "error") or not within_epoch(record, grant, now):
         return None
-    incident_id = hmac.new(key, (epoch + ":" + record["id"]).encode("ascii"), hashlib.sha256).hexdigest()
+    incident_id = hmac.new(key, (grant["epoch"] + ":" + record["id"]).encode("ascii"), hashlib.sha256).hexdigest()
     return {
         "incident_id": incident_id,
         "source": record["source"],
@@ -88,7 +94,7 @@ def project(record, key, start, epoch):
     }
 
 
-def validate_batch(body, batch, digest, grant):
+def validate_batch(body, batch, digest, grant, now):
     """Fail closed before the test callback, even for a corrupted local envelope."""
     require(isinstance(body, bytes) and len(body) <= MAX_BYTES and sha(body) == digest)
     try:
@@ -115,7 +121,7 @@ def validate_batch(body, batch, digest, grant):
             record["id"] = collector.fingerprint(record)
             collector.validate_record(record)
             require(record["severity"] in ("critical", "error")
-                    and record["first_seen_us"] >= grant["start"] * 1_000_000)
+                    and within_epoch(record, grant, now))
         return reports
     except (collector.CollectionError, TypeError, ValueError, KeyError, RecursionError) as exc:
         raise Invalid("invalid sealed envelope") from exc
@@ -137,7 +143,8 @@ class Outbox:
             CREATE TABLE IF NOT EXISTS consent (
                 singleton INTEGER PRIMARY KEY CHECK(singleton=1), epoch TEXT NOT NULL,
                 key_hash TEXT NOT NULL, start INTEGER NOT NULL, expires INTEGER NOT NULL,
-                revoked INTEGER NOT NULL DEFAULT 0
+                revoked INTEGER NOT NULL DEFAULT 0, expired INTEGER NOT NULL DEFAULT 0,
+                observed INTEGER NOT NULL
             );
             CREATE TABLE IF NOT EXISTS pending (
                 singleton INTEGER PRIMARY KEY CHECK(singleton=1), batch TEXT NOT NULL,
@@ -169,13 +176,14 @@ class Outbox:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             require(self._consent() is None)
-            self.db.execute("INSERT INTO consent(singleton,epoch,key_hash,start,expires) VALUES(1,?,?,?,?)",
-                            (epoch, sha(key), start, expires))
+            self.db.execute("INSERT INTO consent(singleton,epoch,key_hash,start,expires,observed) VALUES(1,?,?,?,?,?)",
+                            (epoch, sha(key), start, expires, start))
 
     def _authorized(self, now, *, key=None):
         require(valid_clock(now))
         grant = self._consent()
-        require(grant is not None and not grant["revoked"] and grant["start"] <= now < grant["expires"])
+        require(grant is not None and not grant["revoked"] and not grant["expired"]
+                and grant["start"] <= grant["observed"] <= now < grant["expires"])
         if key is not None:
             require(isinstance(key, bytes) and len(key) == 32 and hmac.compare_digest(sha(key), grant["key_hash"]))
         return grant
@@ -201,10 +209,17 @@ class Outbox:
         require(valid_clock(now))
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
-            self._expire_pending(now)
             grant = self._consent()
-            if grant is not None and now >= grant["expires"]:
-                self.db.execute("UPDATE pending SET status='consent-expired',body=NULL WHERE body IS NOT NULL")
+            if grant is not None:
+                # Commit a one-way clock fence even without a pending payload.
+                # A restart or rollback of the supplied fixture clock cannot
+                # reopen an expired epoch or undo an observed later time.
+                require(now >= grant["observed"])
+                self.db.execute("UPDATE consent SET observed=?,expired=max(expired,?)",
+                                (now, int(now >= grant["expires"])))
+                if now >= grant["expires"]:
+                    self.db.execute("UPDATE pending SET status='consent-expired',body=NULL WHERE body IS NOT NULL")
+            self._expire_pending(now)
 
     def stage(self, records, *, key, now):
         """Seal exactly one bounded snapshot batch; never reserialize a pending one."""
@@ -220,7 +235,7 @@ class Outbox:
                 return row["body"] if row["status"] == "pending" else None
             candidates = {}
             for record in records:
-                report = project(record, key, grant["start"], grant["epoch"])
+                report = project(record, key, grant, now)
                 if report is None:
                     continue
                 identity = report["incident_id"]
@@ -260,7 +275,7 @@ class Outbox:
             used = self.db.execute("SELECT count(*) FROM attempts").fetchone()[0]
             if now < row["next_at"] or (latest is not None and now < latest + MIN_INTERVAL) or used >= MAX_ATTEMPTS_DAY:
                 return "not-due"
-            reports = validate_batch(row["body"], row["batch"], row["digest"], grant)
+            reports = validate_batch(row["body"], row["batch"], row["digest"], grant, now)
             delay = min(3600, MIN_INTERVAL * (2 ** min(row["attempts"], 4)))
             self.db.execute("INSERT INTO attempts VALUES(?)", (now,))
             self.db.execute("UPDATE pending SET attempts=attempts+1,next_at=? WHERE singleton=1", (now + delay,))

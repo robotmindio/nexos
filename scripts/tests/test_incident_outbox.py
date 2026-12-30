@@ -37,8 +37,27 @@ class Receiver:
             return old.copy()
         receipt = {"batch_id": batch, "payload_sha256": digest, "receipt_id": str(uuid.uuid4()),
                    "accepted_count": len(data["incidents"]), "accepted_at": self.clock}
+        updates = {}
+        variable = {"count", "first_seen_us", "last_seen_us"}
         for report in data["incidents"]:
-            self.triage[report["incident_id"]] = report
+            identity = report["incident_id"]
+            old = self.triage.get(identity)
+            if old is None:
+                updates[identity] = report.copy()
+                continue
+            # Snapshots can arrive out of order, or a collector may have
+            # evicted and recreated the group. Keep monotonic evidence: max
+            # observed count, not a lifetime total, plus the observed time span.
+            # Other fields are immutable within this pseudonymous identity.
+            if ({k:v for k,v in old.items() if k not in variable}
+                    != {k:v for k,v in report.items() if k not in variable}):
+                raise m.AuthDenied("conflicting incident identity")
+            updates[identity] = {
+                **old, "count": max(old["count"], report["count"]),
+                "first_seen_us": min(old["first_seen_us"], report["first_seen_us"]),
+                "last_seen_us": max(old["last_seen_us"], report["last_seen_us"]),
+            }
+        self.triage.update(updates)
         self.receipts[batch] = receipt
         if self.lose:
             self.lose = False
@@ -200,6 +219,98 @@ class OutboxTest(unittest.TestCase):
         self.assertFalse(r.requests)
         self.assertIsNone(self.box._pending()["body"])
         self.assertEqual(self.box._pending()["status"], "consent-expired")
+
+    def test_expiry_without_pending_survives_restart_and_stale_clock(self):
+        self.grant(expires=T+10)
+        self.box.prune(T+10)
+        self.assertIsNone(self.box._pending())
+        self.assertTrue(self.box._consent()["expired"])
+        self.restart()
+        r = Receiver()
+        with self.assertRaises(m.Invalid):
+            self.stage(now=T+1)
+        with self.assertRaises(m.Invalid):
+            self.box.attempt(r, now=T+1)
+        with self.assertRaises(m.Invalid):
+            self.stage(now=T+11)
+        self.assertFalse(r.requests)
+        self.assertIsNone(self.box._pending())
+
+    def test_clock_high_water_without_pending_survives_restart_before_expiry(self):
+        self.grant(expires=T+1000)
+        self.box.prune(T+500)
+        self.restart()
+        r = Receiver()
+        with self.assertRaises(m.Invalid):
+            self.stage(now=T+499)
+        with self.assertRaises(m.Invalid):
+            self.box.attempt(r, now=T+499)
+        self.assertFalse(r.requests)
+        self.assertEqual(self.box._consent()["observed"], T+500)
+        self.assertIsNotNone(self.stage(now=T+500))
+        self.box.revoke()
+        self.restart()
+        with self.assertRaises(m.Invalid):
+            self.stage(now=T+501)
+        with self.assertRaises(m.Invalid):
+            self.box.attempt(r, now=T+501)
+        self.assertFalse(r.requests)
+
+    def test_projection_excludes_any_timestamp_outside_epoch_or_future(self):
+        self.grant(expires=T+10)
+        good = self.incident(timestamp=T)
+        good["last_seen_us"] = (T+1)*1_000_000
+        future = self.incident(2)
+        future["last_seen_us"] = (T+1)*1_000_000 + 1
+        outside = self.incident(3)
+        outside["last_seen_us"] = (T+10)*1_000_000
+        historical = self.incident(4, timestamp=T-1)
+        historical["last_seen_us"] = (T+1)*1_000_000
+        body = self.stage([future, outside, historical, good], now=T+1)
+        reports = json.loads(body)["incidents"]
+        self.assertEqual(len(reports), 1)
+        self.assertEqual(reports[0]["first_seen_us"], T*1_000_000)
+        self.assertEqual(reports[0]["last_seen_us"], (T+1)*1_000_000)
+
+    def test_sealed_timestamp_bounds_rechecked_before_callback(self):
+        self.grant(expires=T+10)
+        original = self.stage()
+        r = Receiver()
+        for field, value in (("first_seen_us", T*1_000_000-1),
+                             ("last_seen_us", (T+1)*1_000_000+1),
+                             ("last_seen_us", (T+10)*1_000_000)):
+            payload = json.loads(original)
+            payload["incidents"][0][field] = value
+            changed = m.canonical(payload)
+            with self.box.db:
+                self.box.db.execute("UPDATE pending SET body=?,digest=?", (changed,m.sha(changed)))
+            with self.assertRaises(m.Invalid):
+                self.box.attempt(r, now=T+1)
+        self.assertFalse(r.requests)
+        self.assertEqual(self.box.db.execute("SELECT count(*) FROM attempts").fetchone()[0], 0)
+
+    def test_out_of_order_and_recreated_group_preserves_monotonic_triage(self):
+        self.grant()
+        r = Receiver()
+        snapshots = [(self.incident(count=9,timestamp=T+2), T+2),
+                     (self.incident(count=1,timestamp=T+1), T+302),
+                     (self.incident(count=2,timestamp=T+303), T+602)]
+        for record, now in snapshots:
+            self.stage([record], now=now)
+            self.assertEqual(self.box.attempt(r, now=now), "accepted")
+            self.restart()
+            self.assertEqual(len(r.triage), 1)
+            self.assertEqual(next(iter(r.triage.values()))["count"], 9)
+        merged = next(iter(r.triage.values()))
+        self.assertEqual(merged["first_seen_us"], (T+1)*1_000_000)
+        self.assertEqual(merged["last_seen_us"], (T+303)*1_000_000)
+        self.assertEqual(len(r.receipts), 3)
+        # Accept the same reports in reverse order into another fixture
+        # receiver; merging evidence is deterministic, not arrival order.
+        reverse = Receiver()
+        for request in reversed(r.requests):
+            reverse(*request)
+        self.assertEqual(reverse.triage, r.triage)
 
     def test_window_expiry_retains_unknown_identity_not_payload(self):
         self.grant()
