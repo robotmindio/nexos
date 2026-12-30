@@ -103,10 +103,12 @@ The guided Desktop and Desktop Nes installations select a driver for supported
 NVIDIA graphics before the first reboot. NexOS matches the local PCI device and
 subsystem IDs against the driver versions pinned in the release. It uses the
 current open kernel modules for supported modern GPUs and the 580-series
-proprietary modules for supported older GPUs. Recognized modern laptops with an
-integrated boot GPU use PRIME offload. Explicit graphics settings, custom flake
-layouts and hardware outside the supported combinations keep their existing
-configuration. The selected modules still use NVIDIA's proprietary userspace.
+proprietary modules for supported older GPUs. Recognized Intel or AMD hybrid
+laptops with an integrated boot GPU use PRIME render offload for either
+supported driver branch. Automatic selection does not explicitly enable extra power
+management options. Explicit graphics settings, custom flake layouts and
+hardware outside the supported combinations keep their existing configuration.
+The selected modules still use NVIDIA's proprietary userspace.
 [NVIDIA driver options in NixOS](https://wiki.nixos.org/wiki/NVIDIA)
 
 If the USB cannot reach the graphical installer, try **Options → No
