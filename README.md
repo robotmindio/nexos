@@ -8,6 +8,8 @@ Build the preview on a Linux PC with Nix. Boot it from USB or in a VM to try the
 
 ## After installing
 
+[Optional local incident collection](docs/INCIDENTS.md) records bounded, sanitized summaries on the installed machine without sending telemetry.
+
 The guided installer enables automatic updates. If an update prevents startup, you can select an earlier system version from the boot menu. [Installation and updates](docs/INSTALL.md)
 
 ## Maintainer updates

@@ -1,0 +1,55 @@
+name: NexOS local incidents
+on:
+  pull_request:
+    branches: [stable]
+    paths:
+      - 'scripts/nexos-incidents.py'
+      - 'scripts/tests/test_incidents.py'
+      - 'profiles/incidents.nix'
+      - 'profiles/updates.nix'
+      - 'tests/incidents.nix'
+      - 'flake.nix'
+      - 'flake.lock'
+      - '.github/workflows/incidents.yml'
+permissions:
+  contents: read
+concurrency:
+  group: nexos-incidents-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Test local collector and recovery against synthetic sources
+        run: python3 -m unittest discover -s scripts/tests -p test_incidents.py -v
+  journal-rotation:
+    needs: synthetic
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@2126ae7fc54c9df00dd18f7f18754393182c73cd # v31.9.1
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+            max-jobs = 1
+            cores = 4
+      - name: Evaluate disabled profile and test actual opt-in journald rotation in isolated VM
+        run: |
+          tmp=$(mktemp -d)
+          cat > "$tmp/incidents.nix" <<'NIX'
+          let
+            f = builtins.getFlake ("path:" + builtins.getEnv "GITHUB_WORKSPACE");
+          in import (f.outPath + "/tests/incidents.nix") {
+            self = f;
+            nixpkgs = f.inputs.nixpkgs;
+            system = "x86_64-linux";
+          }
+          NIX
+          nix build --impure --no-link --no-update-lock-file -L --file "$tmp/incidents.nix"

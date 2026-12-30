@@ -65,6 +65,8 @@ let
   '';
 in
 {
+  imports = [ ./incidents.nix ];
+
   # Only public metadata is installed. Preserve the NixOS upstream key/cache.
   nix.settings = lib.mkIf (cache != null) {
     extra-substituters = [ "https://${cache.name}.cachix.org" ];
