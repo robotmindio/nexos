@@ -4,7 +4,9 @@ import json
 import os
 from pathlib import Path
 import shutil
+import shlex
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -55,6 +57,52 @@ detect_graphics() {
 }
 """ + (SCRIPTS / "prepare-nexos-graphics.sh").read_text())
 
+    def legacy_hybrid_prepare(self):
+        sysfs = self.root / "sys"
+        chassis = sysfs / "class/dmi/id/chassis_type"
+        chassis.parent.mkdir(parents=True)
+        chassis.write_text("10\n", encoding="ascii")
+        for address, vendor, device, pci_class, boot in (
+            ("0000:00:02.0", "8086", "9b41", "030000", "1"),
+            ("0000:01:00.0", "10de", "1d10", "030200", "0"),
+        ):
+            gpu = sysfs / "bus/pci/devices" / address
+            gpu.mkdir(parents=True)
+            for attribute, value in (
+                ("vendor", f"0x{vendor}"), ("device", f"0x{device}"),
+                ("class", f"0x{pci_class}"), ("boot_vga", boot),
+            ):
+                (gpu / attribute).write_text(value + "\n", encoding="ascii")
+        catalog_path = SCRIPTS / "nexos-nvidia-gpus.json"
+        catalog = json.loads(catalog_path.read_text())
+        self.settings.write_text(json.dumps({
+            "modern": catalog["modern"]["version"], "legacy": catalog["legacy"]["version"],
+        }))
+        arguments = [sys.executable, str(SCRIPTS / "nexos-graphics.py"),
+                     "--catalog", str(catalog_path), "--sysfs", str(sysfs)]
+        detector = f'detect_graphics() {{ {shlex.join(arguments)} "$@"; }}\n'
+        self.command("nix", 'cat "$SETTINGS"\n')
+        return self.command("prepare", detector + (SCRIPTS / "prepare-nexos-graphics.sh").read_text())
+
+    def test_prepares_legacy_hybrid_with_real_detector(self):
+        prepare = self.legacy_hybrid_prepare()
+        flake = self.config / "flake.nix"
+        flake.write_text("            ./configuration.nix\n")
+        result = self.run_command(prepare, self.config)
+        self.assertEqual((result.returncode, result.stdout), (0, "configured\n"), result.stderr)
+        self.assertIn("./graphics.nix", flake.read_text())
+        graphics = self.config / "graphics.nix"
+        generated = graphics.read_text()
+        self.assertIn('branch = lib.mkDefault "legacy_580";', generated)
+        self.assertIn("open = lib.mkDefault false;", generated)
+        self.assertIn('intelBusId = lib.mkDefault "PCI:0@0:2:0";', generated)
+        self.assertIn('nvidiaBusId = lib.mkDefault "PCI:1@0:0:0";', generated)
+        self.assertIn("offload.enable = lib.mkOverride 900 true;", generated)
+        self.assertIn('"nvidia-kernel-modules"', generated)
+        repeat = self.run_command(prepare, self.config)
+        self.assertEqual((repeat.returncode, repeat.stdout), (0, ""), repeat.stderr)
+        self.assertEqual(graphics.read_text(), generated)
+
     def test_prepares_the_detected_driver_for_both_installer_layouts(self):
         prepare = self.prepare()
         for line in (
@@ -103,6 +151,10 @@ detect_graphics() {
         }}}
         (self.config / "flake.lock").write_text(json.dumps(lock))
         self.command("nix", """
+if [[ $1 == eval ]]; then
+    cat "$SETTINGS"
+    exit 0
+fi
 if [[ ${NEW_RELEASE:-no} == yes ]]; then
     path=${!#}
     lock=${path#path:}/flake.lock
@@ -134,6 +186,34 @@ printf 'configured\n'
         }.items():
             source = source.replace(old, str(new))
         return self.command("update", source)
+
+    def test_installed_update_queues_real_legacy_hybrid_detector_for_next_boot(self):
+        prepare = self.legacy_hybrid_prepare()
+        update = self.updater()
+        self.env["NEXOS_PREPARE_GRAPHICS"] = str(prepare)
+        (self.config / "flake.nix").write_text("            ./configuration.nix\n")
+        capture = self.root / "captured-graphics.nix"
+        self.env["CAPTURE"] = str(capture)
+        self.command("nixos-rebuild", """
+[[ $1 == boot && $2 == --flake ]]
+staged=${3#path:}
+staged=${staged%#nexos}
+grep -F './graphics.nix' "$staged/flake.nix" >/dev/null
+cat "$staged/graphics.nix" > "$CAPTURE"
+printf 'rebuild %s\\n' "$1" >> "$CALLS"
+""")
+        result = self.run_command(update)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Restart to use", result.stdout)
+        status = json.loads((self.root / "status/status.json").read_text())
+        self.assertEqual(status["result"], "restart-required")
+        self.assertIn("backup _begin graphics ", self.calls.read_text())
+        self.assertIn("rebuild boot\nbackup _commit\n", self.calls.read_text())
+        generated = capture.read_text()
+        self.assertIn('branch = lib.mkDefault "legacy_580";', generated)
+        self.assertIn("open = lib.mkDefault false;", generated)
+        self.assertIn("offload.enable = lib.mkOverride 900 true;", generated)
+        self.assertIn('"nvidia-kernel-modules"', generated)
 
     def test_installed_update_queues_graphics_only_at_the_current_release(self):
         update = self.updater()
