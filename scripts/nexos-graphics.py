@@ -160,7 +160,7 @@ def select_module(gpus, sysfs, modern, legacy):
     driver = supported[0]
     if len(gpus) == 1:
         return render_module(driver, nvidia)
-    chassis = read_attribute(sysfs / "class/dmi/id/chassis_type") if driver.open_modules else None
+    chassis = read_attribute(sysfs / "class/dmi/id/chassis_type")
     if chassis not in LAPTOP_CHASSIS:
         return ""
 
