@@ -14,15 +14,18 @@ import re
 import stat
 import subprocess
 import sys
+import time
 
 
-SCHEMA = 1
+SCHEMA = 2
 MAX_RECORDS = 128
 MAX_SEEN = 1024
+MAX_RECENT_CURSORS = 1024
 MAX_BATCH = 256
 MAX_LINE = 65536
 MAX_STATE_BYTES = 262144
 MAX_COUNTER = (1 << 63) - 1
+JOURNAL_BLOCKERS = frozenset(("cursor-gap", "poison-frame", "source-unavailable"))
 DEFAULT_STATE = Path("/var/lib/nexos-incidents")
 DEFAULT_UPDATE = Path("/var/lib/nexos-updates/status.json")
 DEFAULT_RELEASE = Path("/etc/nexos-recovery-system.json")
@@ -72,6 +75,13 @@ class CollectionError(Exception):
     """A fixed, non-sensitive reason; do not log raw input or journal text."""
 
 
+class JournalBlocked(CollectionError):
+    def __init__(self, reason, prefix=()):
+        super().__init__(reason)
+        self.reason = reason
+        self.prefix = prefix
+
+
 def require(condition, reason):
     if not condition:
         raise CollectionError(reason)
@@ -95,9 +105,10 @@ def increment(value):
 
 def empty_state():
     return {
-        "version": SCHEMA, "cursor": None, "seen": [], "records": [],
+        "version": SCHEMA, "cursor": None, "recent_cursors": [], "seen": [], "records": [],
         "last_update": None, "evicted_records": 0, "invalid_journal_entries": 0,
-        "journal_unavailable": False, "update_status_unavailable": False,
+        "journal_unavailable": False, "journal_blocker": None, "update_status_unavailable": False,
+        "journal_gap_resets": 0, "journal_quarantined": 0, "last_journal_recovery": None,
     }
 
 
@@ -142,6 +153,10 @@ def validate_state(state):
     require(type(state["version"]) is int and state["version"] == SCHEMA, "invalid-state")
     require(state["cursor"] is None or matches(CURSOR, state["cursor"]), "invalid-state")
     require(state["last_update"] is None or matches(HEX64, state["last_update"]), "invalid-state")
+    recent = state["recent_cursors"]
+    require(isinstance(recent, list) and len(recent) <= MAX_RECENT_CURSORS
+            and all(matches(HEX64, key) for key in recent) and len(recent) == len(set(recent)), "invalid-state")
+    require(state["cursor"] is None or cursor_key(state["cursor"]) in recent, "invalid-state")
     seen = state["seen"]
     require(isinstance(seen, list) and len(seen) <= MAX_SEEN
             and all(matches(HEX64, key) for key in seen) and len(seen) == len(set(seen)), "invalid-state")
@@ -153,6 +168,19 @@ def validate_state(state):
     require(integer(state["evicted_records"]) and integer(state["invalid_journal_entries"]), "invalid-state")
     require(type(state["journal_unavailable"]) is bool and type(state["update_status_unavailable"]) is bool,
             "invalid-state")
+    blocker = state["journal_blocker"]
+    require(blocker is None or isinstance(blocker, str) and blocker in JOURNAL_BLOCKERS, "invalid-state")
+    require(state["journal_unavailable"] == (blocker is not None), "invalid-state")
+    require(integer(state["journal_gap_resets"]) and integer(state["journal_quarantined"]), "invalid-state")
+    recovery = state["last_journal_recovery"]
+    if recovery is not None:
+        require(isinstance(recovery, dict) and set(recovery) == {"kind", "previous", "next", "at_us"}
+                and integer(recovery["at_us"], 1), "invalid-state")
+        kind, previous, following = recovery["kind"], recovery["previous"], recovery["next"]
+        require((previous is None or matches(CURSOR, previous)) and (
+            kind == "gap-reset" and previous is not None and following is None and state["journal_gap_resets"] > 0
+            or kind == "quarantine" and matches(CURSOR, following) and previous != following
+            and state["journal_quarantined"] > 0), "invalid-state")
     return state
 
 
@@ -335,51 +363,134 @@ def classify_journal(entry, release):
     return None
 
 
-def journal_arguments(cursor):
-    args = [
-        "journalctl", "--no-pager", "--quiet", "--output=json",
-        "--output-fields=__CURSOR,__REALTIME_TIMESTAMP,_BOOT_ID,_TRANSPORT,_PID,MESSAGE,MESSAGE_ID,UNIT,JOB_RESULT,UNIT_RESULT",
-        "--after-cursor=" + cursor if cursor else "--since=24 hours ago",
-        "_TRANSPORT=kernel", "+", "_PID=1",
-    ]
+def cursor_key(cursor):
+    return digest(["cursor", cursor])
+
+
+def commit_cursor(state, cursor):
+    key = cursor_key(cursor)
+    require(key not in state["recent_cursors"], "duplicate-cursor")
+    state["recent_cursors"].append(key)
+    del state["recent_cursors"][:-MAX_RECENT_CURSORS]
+    state["cursor"] = cursor
+
+
+def journal_arguments(cursor, *, metadata_only=False):
+    fields = "__CURSOR,__REALTIME_TIMESTAMP,_BOOT_ID"
+    if not metadata_only:
+        fields += ",_TRANSPORT,_PID,MESSAGE,MESSAGE_ID,UNIT,JOB_RESULT,UNIT_RESULT"
+    args = ["journalctl", "--no-pager", "--quiet", "--output=json", "--output-fields=" + fields]
+    if cursor:
+        args.append(("--cursor=" if metadata_only else "--after-cursor=") + cursor)
+    else:
+        args.append("--since=24 hours ago")
+    args += ["_TRANSPORT=kernel", "+", "_PID=1"]
     args += ["MESSAGE_ID=" + mid for mid in UNIT_FAILURE_IDS]
     args += ["UNIT=" + unit for unit in sorted(UNITS)]
     return args
 
 
-def journal_batch(cursor, limit):
-    # Process the oldest selected lines after the committed cursor. --lines
-    # would select the newest records and silently skip intervening history.
-    with subprocess.Popen(journal_arguments(cursor), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL) as process:
-        entries = []
-        try:
-            for _ in range(limit):
-                line = process.stdout.readline(MAX_LINE + 1)
-                if not line:
-                    require(process.wait(timeout=10) == 0, "journal-source-unavailable")
-                    break
-                require(len(line) <= MAX_LINE and line.endswith(b"\n"), "oversize-journal-entry")
-                try:
-                    entry = json.loads(line)
-                except (ValueError, UnicodeError, RecursionError) as exc:
-                    raise CollectionError("invalid-journal-entry") from exc
-                require(isinstance(entry, dict) and matches(CURSOR, entry.get("__CURSOR")),
-                        "invalid-journal-cursor")
-                entries.append(entry)
-            else:
-                require(process.poll() in (None, 0), "journal-source-unavailable")
-        finally:
-            # Intentional bounded cutoff: only validated entries advance the
-            # cursor. An unconsumed suffix is recovered on the next scan.
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=5)
-        return entries
+def read_journal(args, limit, *, metadata_only=False):
+    # Only a malformed full frame has a quarantinable prefix. A failed source
+    # or metadata stream does not establish continuity and commits no entries.
+    entries = []
+    def bad_frame():
+        raise JournalBlocked("source-unavailable" if metadata_only else "poison-frame",
+                             () if metadata_only else entries)
+    try:
+        with subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL) as process:
+            try:
+                for _ in range(limit):
+                    line = process.stdout.readline(MAX_LINE + 1)
+                    if not line:
+                        if process.wait(timeout=10) != 0:
+                            raise JournalBlocked("source-unavailable")
+                        break
+                    if len(line) > MAX_LINE or not line.endswith(b"\n"):
+                        bad_frame()
+                    try:
+                        entry = json.loads(line)
+                    except (ValueError, UnicodeError, RecursionError):
+                        bad_frame()
+                    if not isinstance(entry, dict) or not matches(CURSOR, entry.get("__CURSOR")):
+                        bad_frame()
+                    entries.append(entry)
+                else:
+                    if process.poll() not in (None, 0):
+                        raise JournalBlocked("source-unavailable")
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=5)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise JournalBlocked("source-unavailable") from exc
+    return entries
+
+
+def next_metadata(cursor):
+    # sd_journal_seek_cursor can seek to the nearest available entry if the
+    # requested cursor has rotated away. Verify the inclusive anchor exactly
+    # in a metadata-only query before using --after-cursor. Reading no MESSAGE
+    # here also permits resuming from an explicitly quarantined oversized frame.
+    try:
+        entries = read_journal(journal_arguments(cursor, metadata_only=True),
+                               2 if cursor else 1, metadata_only=True)
+    except JournalBlocked:
+        if cursor:
+            # A valid committed anchor can be unreadable while the journal
+            # source itself is healthy. Confirm the independent bounded
+            # metadata query before declaring an unverified-anchor gap.
+            read_journal(journal_arguments(None, metadata_only=True), 1, metadata_only=True)
+            raise JournalBlocked("cursor-gap")
+        raise
+    if cursor:
+        if not entries or entries[0]["__CURSOR"] != cursor:
+            raise JournalBlocked("cursor-gap")
+        if len(entries) == 2 and entries[1]["__CURSOR"] == cursor:
+            raise JournalBlocked("cursor-gap")
+        return entries[1] if len(entries) == 2 else None
+    return entries[0] if entries else None
+
+
+def check_sequence(entries, expected, recent):
+    if expected is not None and entries and entries[0]["__CURSOR"] != expected:
+        raise JournalBlocked("cursor-gap")
+    observed = set(recent)
+    for entry in entries:
+        key = cursor_key(entry["__CURSOR"])
+        if key in observed:
+            raise JournalBlocked("cursor-gap")
+        observed.add(key)
+
+
+def journal_batch(cursor, limit, recent):
+    # Read the immediate next cursor separately and cross-check it against the
+    # full stream. A rotated cursor or replay prefix must never move a committed
+    # cursor backward. With no retained successor, wait rather than racing a
+    # new entry that may appear after the metadata query.
+    expected = None
+    if cursor:
+        successor = next_metadata(cursor)
+        if successor is None:
+            return []
+        expected = successor["__CURSOR"]
+        if cursor_key(expected) in recent:
+            raise JournalBlocked("cursor-gap")
+    try:
+        entries = read_journal(journal_arguments(cursor), limit)
+    except JournalBlocked as exc:
+        if exc.reason == "poison-frame":
+            check_sequence(exc.prefix, expected, recent)
+        raise
+    check_sequence(entries, expected, recent)
+    if expected is not None and not entries:
+        raise JournalBlocked("cursor-gap")
+    return entries
 
 
 def read_release(path):
@@ -430,28 +541,43 @@ def read_update(path, release):
     return digest(["updater", when, result, stage, code]), event
 
 
+def apply_entries(state, entries, release):
+    for entry in entries:
+        cursor = entry["__CURSOR"]
+        try:
+            event = classify_journal(entry, release)
+        except CollectionError:
+            state["invalid_journal_entries"] = increment(state["invalid_journal_entries"])
+        else:
+            if event is not None:
+                record_event(state, event, digest(["journal", cursor]))
+        commit_cursor(state, cursor)
+
+
+def set_blocker(state, blocker):
+    state["journal_blocker"] = blocker
+    state["journal_unavailable"] = blocker is not None
+
+
 def collect(dirfd, update_path, release_path, limit):
     original = load_state(dirfd)
     pending = copy.deepcopy(original)
     release = read_release(release_path)
     try:
-        entries = journal_batch(original["cursor"], limit)
-        for entry in entries:
-            cursor = entry["__CURSOR"]
-            try:
-                event = classify_journal(entry, release)
-            except CollectionError:
-                pending["invalid_journal_entries"] = increment(pending["invalid_journal_entries"])
-            else:
-                if event is not None:
-                    record_event(pending, event, digest(["journal", cursor]))
-            pending["cursor"] = cursor
-        pending["journal_unavailable"] = False
-    except (OSError, CollectionError, subprocess.SubprocessError):
-        # No partial journal batch is committed on a source failure. The old
-        # cursor and its records remain intact; the independent updater can proceed.
+        entries = journal_batch(original["cursor"], limit, original["recent_cursors"])
+        apply_entries(pending, entries, release)
+        set_blocker(pending, None)
+    except JournalBlocked as exc:
+        # A poison frame stops exactly at the verified prefix. It is never
+        # skipped automatically; an operator may inspect and explicitly
+        # quarantine the next cursor. Other source failures commit no prefix.
         pending = copy.deepcopy(original)
-        pending["journal_unavailable"] = True
+        if exc.reason == "poison-frame":
+            apply_entries(pending, exc.prefix, release)
+        set_blocker(pending, exc.reason)
+    except (OSError, CollectionError, subprocess.SubprocessError):
+        pending = copy.deepcopy(original)
+        set_blocker(pending, "source-unavailable")
 
     try:
         update = read_update(update_path, release)
@@ -469,13 +595,72 @@ def collect(dirfd, update_path, release_path, limit):
     return pending["journal_unavailable"] or pending["update_status_unavailable"]
 
 
+def recovery_action(dirfd, args):
+    state = load_state(dirfd)
+    blocker, cursor = state["journal_blocker"], state["cursor"]
+    if args.inspect_journal_blocker:
+        details = {"blocker": blocker, "committed_cursor": cursor, "candidate_cursor": None}
+        if blocker == "poison-frame":
+            candidate = next_metadata(cursor)
+            if candidate is not None:
+                details["candidate_cursor"] = candidate["__CURSOR"]
+        print(json.dumps(details))
+        return 0
+    if args.reset_journal_gap is not None:
+        expected = args.reset_journal_gap
+        require(blocker == "cursor-gap" and cursor is not None and expected == cursor, "gap-reset-refused")
+        try:
+            journal_batch(cursor, 1, state["recent_cursors"])
+        except JournalBlocked as exc:
+            require(exc.reason == "cursor-gap", "gap-reset-refused")
+        else:
+            raise CollectionError("gap-reset-refused")
+        # Explicitly abandon the unavailable anchor. Retain summaries and
+        # bounded event identities; the next scan resumes from the retained
+        # 24-hour window and may replay events older than the identity window.
+        state["cursor"] = None
+        state["recent_cursors"] = []
+        state["journal_gap_resets"] = increment(state["journal_gap_resets"])
+        kind, following = "gap-reset", None
+    else:
+        expected = args.quarantine_next_cursor
+        require(blocker == "poison-frame" and matches(CURSOR, expected), "quarantine-refused")
+        try:
+            journal_batch(cursor, 1, state["recent_cursors"])
+        except JournalBlocked as exc:
+            require(exc.reason == "poison-frame" and not exc.prefix, "quarantine-refused")
+        else:
+            raise CollectionError("quarantine-refused")
+        # Require the operator's exact candidate from an independently
+        # readable metadata-only next entry and refuse a changed destination.
+        candidate = next_metadata(cursor)
+        require(candidate is not None and candidate["__CURSOR"] == expected
+                and cursor_key(expected) not in state["recent_cursors"], "quarantine-refused")
+        commit_cursor(state, expected)
+        state["journal_quarantined"] = increment(state["journal_quarantined"])
+        kind, following = "quarantine", expected
+
+    state["last_journal_recovery"] = {
+        "kind": kind, "previous": cursor, "next": following, "at_us": time.time_ns() // 1000,
+    }
+    set_blocker(state, None)
+    save_state(dirfd, state)
+    print(f"NexOS journal recovery recorded: {kind}. The next scan will verify the resumed source.")
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state-dir", type=Path, default=DEFAULT_STATE)
     parser.add_argument("--update-status", type=Path, default=DEFAULT_UPDATE)
     parser.add_argument("--release-info", type=Path, default=DEFAULT_RELEASE)
     parser.add_argument("--batch-limit", type=int, default=MAX_BATCH)
+    recovery = parser.add_mutually_exclusive_group()
+    recovery.add_argument("--inspect-journal-blocker", action="store_true")
+    recovery.add_argument("--reset-journal-gap", metavar="EXPECTED_CURSOR")
+    recovery.add_argument("--quarantine-next-cursor", metavar="EXPECTED_CURSOR")
     args = parser.parse_args(argv)
+    recovering = args.inspect_journal_blocker or args.reset_journal_gap is not None or args.quarantine_next_cursor is not None
     if not 1 <= args.batch_limit <= MAX_BATCH:
         parser.error("batch limit out of range")
     if args.state_dir == DEFAULT_STATE and os.geteuid() != 0:
@@ -487,9 +672,11 @@ def main(argv=None):
         try:
             fcntl.flock(lockfd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            return 0
+            return 1 if recovering else 0
+        if recovering:
+            return recovery_action(dirfd, args)
         if collect(dirfd, args.update_status, args.release_info, args.batch_limit):
-            print("NexOS incident collection incomplete; source unavailable; retry on the next scan.",
+            print("NexOS incident collection incomplete; inspect the local journal blocker.",
                   file=sys.stderr)
             return 1
     except (OSError, CollectionError, RecursionError):

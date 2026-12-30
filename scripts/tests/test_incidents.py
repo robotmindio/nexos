@@ -45,17 +45,29 @@ with open(os.environ["TEST_CALLS"], "a") as log:
     log.write(json.dumps(args) + "\n")
 mode = os.environ.get("TEST_MODE", "")
 lines = Path(os.environ["TEST_JOURNAL"]).read_text().splitlines()
-cursor = next((a.split("=", 1)[1] for a in args if a.startswith("--after-cursor=")), None)
-if cursor and mode != "replay":
+metadata = next((a for a in args if a.startswith("--output-fields=")), "").split("=", 1)[-1]
+metadata_only = "MESSAGE" not in metadata.split(",")
+inclusive = next((a.split("=", 1)[1] for a in args if a.startswith("--cursor=")), None)
+exclusive = next((a.split("=", 1)[1] for a in args if a.startswith("--after-cursor=")), None)
+cursor = inclusive or exclusive
+if mode == "source-error" or mode == "anchor-error" and inclusive:
+    sys.exit(1)
+if cursor and mode != "replay-prefix" and not (mode == "replay-full" and not metadata_only):
     found = next((i for i, line in enumerate(lines) if json.loads(line).get("__CURSOR") == cursor), None)
-    if found is None:
-        sys.exit(1)
-    lines = lines[found + 1:]
+    # Like journal cursor seeking, an absent cursor may yield the nearest
+    # retained entry, not an error; the collector must verify exact identity.
+    if found is not None:
+        lines = lines[found + (1 if exclusive else 0):]
 for line in lines:
-    print(line, flush=True)
-if mode == "malformed":
+    if metadata_only:
+        entry = json.loads(line)
+        print(json.dumps({k: entry[k] for k in ("__CURSOR", "__REALTIME_TIMESTAMP", "_BOOT_ID")
+                          if k in entry}), flush=True)
+    else:
+        print(line, flush=True)
+if mode == "malformed" and not metadata_only:
     print("invalid journal line", flush=True)
-sys.exit(1 if mode == "fail" else 0)
+sys.exit(1 if mode == "fail" and not metadata_only else 0)
 ''')
         journalctl.chmod(0o700)
         self.env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}",
@@ -154,12 +166,32 @@ sys.exit(1 if mode == "fail" else 0)
         completed = self.state()
         self.assertEqual(completed["cursor"], "s=fixture;i=5")
         self.assertEqual([r["count"] for r in completed["records"]], [5, 1])
-        self.assertIn("--after-cursor=s=fixture;i=2", self.calls_read()[1])
-        self.assertIn("--after-cursor=s=fixture;i=4", self.calls_read()[2])
+        calls = self.calls_read()
+        for cursor in ("s=fixture;i=2", "s=fixture;i=4"):
+            self.assertTrue(any("--cursor=" + cursor in args for args in calls))
+            self.assertTrue(any("--after-cursor=" + cursor in args for args in calls))
         self.run_collector()
         self.assertEqual(self.state(), completed)
-        self.run_collector(mode="replay")
+        # Partial replay prefixes and a full stream disagreeing with metadata
+        # must never regress the committed cursor. Verify recovery by retry.
+        self.run_collector("--batch-limit", "2", mode="replay-prefix", expected=1)
+        failed = self.state()
+        self.assertEqual(failed["cursor"], completed["cursor"])
+        self.assertEqual(failed["records"], completed["records"])
+        self.assertEqual(failed["journal_blocker"], "cursor-gap")
+        self.run_collector()
         self.assertEqual(self.state(), completed)
+        # A new successor is visible in metadata, but a faulty full stream
+        # replaying older events must still be rejected.
+        self.feed(*(self.entry(i, "Buffer I/O error on dev nvme0n1p1") for i in range(1, 7)))
+        self.run_collector("--batch-limit", "2", mode="replay-full", expected=1)
+        failed = self.state()
+        self.assertEqual(failed["cursor"], completed["cursor"])
+        self.assertEqual(failed["records"], completed["records"])
+        self.assertEqual(failed["journal_blocker"], "cursor-gap")
+        self.run_collector()
+        self.assertEqual(self.state()["cursor"], "s=fixture;i=6")
+        self.assertEqual(self.state()["records"][0]["count"], 6)
         self.set_update("apply-failed", when="2026-12-30T00:01:00Z")
         self.run_collector()
         self.assertEqual(next(r for r in self.state()["records"] if r["source"] == "updater")["count"], 2)
@@ -190,16 +222,39 @@ sys.exit(1 if mode == "fail" else 0)
         self.assertEqual(state["records"][0]["count"], count)
         self.assertNotIn(incidents.digest(["event", 0]), state["seen"])
 
-    def test_oversized_journal_entry_stops_without_advancing_cursor(self):
-        source = self.entry(1, "Oops: page fault")
-        self.feed(source)
-        self.run_collector()
-        self.feed(source, self.entry(2, PRIVATE * (incidents.MAX_LINE // len(PRIVATE) + 1)))
+    def test_oversized_frame_blocks_at_verified_prefix_then_explicit_quarantine_resumes(self):
+        one = self.entry(1, "Oops: page fault")
+        poison = self.entry(2, PRIVATE * (incidents.MAX_LINE // len(PRIVATE) + 1))
+        three = self.entry(3, "Buffer I/O error on dev mmcblk0")
+        self.feed(one, poison, three)
         self.run_collector(expected=1)
         state = self.state()
         self.assertEqual(state["cursor"], "s=fixture;i=1")
         self.assertEqual(len(state["records"]), 1)
-        self.assertTrue(state["journal_unavailable"])
+        self.assertEqual(state["journal_blocker"], "poison-frame")
+        self.run_collector(expected=1)
+        self.assertEqual(self.state(), state)
+        self.assertNotIn(PRIVATE, (self.state_dir / "state.json").read_text())
+        inspected = json.loads(self.run_collector("--inspect-journal-blocker").stdout)
+        self.assertEqual(inspected["candidate_cursor"], "s=fixture;i=2")
+        self.run_collector("--quarantine-next-cursor", "s=fixture;i=3", expected=1)
+        self.assertEqual(self.state(), state)
+        self.run_collector("--quarantine-next-cursor", inspected["candidate_cursor"])
+        blocked = self.state()
+        self.assertEqual(blocked["cursor"], "s=fixture;i=2")
+        self.assertEqual(blocked["journal_quarantined"], 1)
+        self.assertEqual(blocked["last_journal_recovery"]["kind"], "quarantine")
+        self.assertEqual(blocked["last_journal_recovery"]["previous"], "s=fixture;i=1")
+        self.assertEqual(len(blocked["records"]), 1)
+        # The committed poison anchor can be read without MESSAGE in the
+        # next metadata scan. The full scan must resume beyond it.
+        self.run_collector()
+        resumed = self.state()
+        self.assertEqual(resumed["cursor"], "s=fixture;i=3")
+        self.assertEqual(len(resumed["records"]), 2)
+        self.assertEqual(resumed["records"][-1]["scope"], "mmc")
+        self.assertFalse(resumed["journal_unavailable"])
+        self.assertEqual(resumed["journal_quarantined"], 1)
         self.assertNotIn(PRIVATE, (self.state_dir / "state.json").read_text())
 
     def test_source_failure_does_not_commit_partial_journal_and_updater_can_progress(self):
@@ -218,7 +273,10 @@ sys.exit(1 if mode == "fail" else 0)
         self.assertEqual(len(failed["records"]), 2)
         self.assertIsNone(failed["records"][1]["stage"])
         self.run_collector(mode="malformed", expected=1)
-        self.assertEqual(self.state(), failed)
+        poison_prefix = self.state()
+        self.assertEqual(poison_prefix["cursor"], "s=fixture;i=2")
+        self.assertEqual(poison_prefix["journal_blocker"], "poison-frame")
+        self.assertEqual(len(poison_prefix["records"]), 3)
         self.run_collector()
         recovered = self.state()
         self.assertFalse(recovered["journal_unavailable"])
@@ -250,7 +308,7 @@ sys.exit(1 if mode == "fail" else 0)
         self.assertEqual(data["cursor"], "s=fixture;i=2")
         self.assertNotIn(PRIVATE, (self.state_dir / "state.json").read_text())
 
-    def test_unavailable_cursor_is_retained_not_reset(self):
+    def test_nearest_cursor_after_rotation_is_explicit_gap_until_acknowledged(self):
         self.feed(self.entry(1, "Buffer I/O error"))
         self.run_collector()
         self.feed(self.entry(2, "Oops: page fault"))
@@ -258,7 +316,43 @@ sys.exit(1 if mode == "fail" else 0)
         data = self.state()
         self.assertEqual(data["cursor"], "s=fixture;i=1")
         self.assertTrue(data["journal_unavailable"])
+        self.assertEqual(data["journal_blocker"], "cursor-gap")
         self.assertEqual(len(data["records"]), 1)
+        self.run_collector("--reset-journal-gap", "s=fixture;i=2", expected=1)
+        self.assertEqual(self.state(), data)
+        self.run_collector("--reset-journal-gap", "s=fixture;i=1")
+        reset = self.state()
+        self.assertIsNone(reset["cursor"])
+        self.assertEqual(reset["journal_gap_resets"], 1)
+        self.assertEqual(reset["last_journal_recovery"]["kind"], "gap-reset")
+        self.assertEqual(reset["records"], data["records"])
+        self.run_collector()
+        resumed = self.state()
+        self.assertEqual(resumed["cursor"], "s=fixture;i=2")
+        self.assertEqual(len(resumed["records"]), 2)
+        self.assertEqual(resumed["journal_gap_resets"], 1)
+
+    def test_failed_anchor_query_with_readable_source_is_explicit_gap(self):
+        self.feed(self.entry(1, "Buffer I/O error"))
+        self.run_collector()
+        self.feed(self.entry(2, "Oops: page fault"))
+        self.run_collector(mode="anchor-error", expected=1)
+        state = self.state()
+        self.assertEqual(state["journal_blocker"], "cursor-gap")
+        self.assertEqual(state["cursor"], "s=fixture;i=1")
+        self.run_collector("--reset-journal-gap", state["cursor"], mode="anchor-error")
+        self.assertEqual(self.state()["journal_gap_resets"], 1)
+        self.run_collector()
+        self.assertEqual(self.state()["cursor"], "s=fixture;i=2")
+
+    def test_unknown_source_error_does_not_authorize_gap_reset(self):
+        self.feed(self.entry(1, "Buffer I/O error"))
+        self.run_collector()
+        self.run_collector(mode="source-error", expected=1)
+        failed = self.state()
+        self.assertEqual(failed["journal_blocker"], "source-unavailable")
+        self.run_collector("--reset-journal-gap", failed["cursor"], mode="source-error", expected=1)
+        self.assertEqual(self.state(), failed)
 
     def test_corrupt_or_insecure_state_does_not_collect_or_replace(self):
         self.state_dir.mkdir(mode=0o700)
@@ -302,10 +396,10 @@ sys.exit(1 if mode == "fail" else 0)
         dirfd = incidents.open_state_directory(self.state_dir)
         self.addCleanup(os.close, dirfd)
         original = incidents.empty_state()
-        original["cursor"] = "old"
+        incidents.commit_cursor(original, "old")
         incidents.save_state(dirfd, original)
         replacement = incidents.empty_state()
-        replacement["cursor"] = "next"
+        incidents.commit_cursor(replacement, "next")
         for name in ("replace", "fsync"):
             with self.subTest(operation=name), patch.object(incidents.os, name, side_effect=OSError("fixture EIO")):
                 with self.assertRaises(OSError):

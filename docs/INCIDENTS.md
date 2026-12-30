@@ -60,27 +60,75 @@ No GPU or disk serial inventory is collected.
 ## Queue, restart and failure behavior
 
 On the first scan the collector reads retained matching journal records from
-the previous 24 hours, in chronological journal order, and then resumes from
-the last committed cursor. A scan consumes at most 256 selected entries.
-It groups repeated signatures within a boot and observed release, deduplicates
-recent exact event identity (up to 1,024 keys), and coalesces repeated updater
-statuses. At most 128 distinct summaries are retained, with an explicit
-`evicted_records` count when the queue overflows. Invalid matching journal
-metadata increments `invalid_journal_entries`. There is no claim of
-unbounded retention, globally lossless journaling or exactly-once delivery.
+the previous 24 hours, in journal order, and then resumes from the last
+committed cursor. A scan consumes at most 256 new selected entries.
+It checks the exact inclusive cursor anchor in a separate metadata-only
+query and cross-checks the immediate successor before consuming the full
+journal stream: a nearest retained cursor is not the same as the committed
+cursor. It groups repeated signatures within a boot and observed release,
+deduplicates recent exact event identities and tracks recent cursor identities
+(up to 1,024 each), and coalesces repeated updater statuses. At most 128
+distinct summaries are retained, with an explicit `evicted_records` count
+when records are evicted or an older incoming incident cannot fit. Invalid
+matching journal metadata increments `invalid_journal_entries`. There is no
+claim of unbounded retention, globally lossless journaling or exactly-once
+delivery.
 
 The root-owned 0700 directory stores a 0600 snapshot containing both records
 and cursor. The collector uses a single local lock, file fsync, atomic replace
-and directory fsync on a healthy filesystem. It never commits a partial
-journal read, advances only processed entries, and does not reset a failed
-cursor silently. An independent valid updater status can still be collected
-when the journal source is unavailable. Source problems set structured flags
-and fail the scan so the timer can retry. A stopped, corrupt or inaccessible
-journal may omit events; journal retention and any gaps still require
-investigation. A storage write error stops the scan instead of logging raw
-data or assuming the queue is durable. A failed directory fsync after replace
-leaves crash durability unknown. Local evidence cannot be guaranteed when the
-disk itself is failing; this stage does not enable pstore, alter journald
+and directory fsync on a healthy filesystem. A failed source read commits no
+partial journal batch. A malformed or oversized frame commits only the
+verified prefix and records a `poison-frame` blocker before the bad entry;
+it does not skip it or try to parse raw oversized data. A missing/unverified
+anchor or replayed prefix records `cursor-gap` and retains the previously
+committed cursor. A source that cannot be read at all records
+`source-unavailable`. An independent valid updater status can still be
+collected when the journal source is blocked, and the timer retries normal
+collection without taking any recovery action automatically.
+
+### Explicit local recovery
+
+A root administrator can inspect the structured blocker and, for a poison
+frame, the next selected cursor using only metadata:
+
+```sh
+sudo nexos-collect-incidents --inspect-journal-blocker
+```
+
+If the bad frame still blocks progress and the administrator explicitly
+accepts losing that entry's content, copy the exact `candidate_cursor` from
+the inspection output and acknowledge its quarantine:
+
+```sh
+sudo nexos-collect-incidents --quarantine-next-cursor '<candidate_cursor>'
+```
+
+The command rechecks that the full next frame is still blocked and that the
+metadata-only cursor matches the approved candidate. It refuses a changed
+candidate or a now-readable frame. It records the quarantine count and
+previous/next cursors in the local snapshot, then the normal collector can
+resume beyond the acknowledged frame.
+
+For a verified `cursor-gap` (for example, the journal rotated away the
+committed anchor), copy the exact `committed_cursor` after investigating
+the gap and explicitly acknowledge a reset:
+
+```sh
+sudo nexos-collect-incidents --reset-journal-gap '<committed_cursor>'
+```
+
+The command rechecks the gap and records it durably; it preserves summaries
+and recent event identities, then the next scan starts from the retained
+24-hour window. Older replayed events beyond the bounded identity window
+may count again. An unknown or completely unavailable source alone cannot
+authorize a gap reset. Inspect storage/journal availability first. Both
+recovery commands require an explicit exact cursor, not a timer action;
+they never resolve missing history as completed delivery.
+
+A storage write error stops the scan instead of logging raw data or assuming
+the queue is durable. A failed directory fsync after replace leaves crash
+durability unknown. Local evidence cannot be guaranteed when the disk
+itself is failing; this stage does not enable pstore, alter journald
 retention, automatically repair a filesystem, or promise crash capture during
 sudden power loss.
 
@@ -93,9 +141,14 @@ updater-status fixture with:
 python3 -m unittest discover -s scripts/tests -p test_incidents.py -v
 ```
 
-Fixtures verify parsing, privacy, replay, queue bounds, failure isolation and
-the file transaction, not live journald access, Nix evaluation, physical
-storage durability, real pstore or remote delivery. Verify the opt-in and
-default-disabled module on pinned NixOS/VM, validate real local journal and
-permissions, and separately approve the destination, payload, authority and
-retention policy before implementing any remote transport.
+Fixtures verify parsing, privacy, replay, exact-anchor mismatch, queue bounds,
+explicit gap/quarantine recovery, failure isolation and the file transaction.
+The incident-specific CI workflow also defines an isolated pinned NixOS VM
+qualification using synthetic kernel messages and actual journal rotation:
+verify the disabled option, enabled timer and file permissions, observe the
+original incident, rotate/vacuum the disposable journal, verify the retained
+cursor and explicit gap, then acknowledge and resume. The workflow contains
+no real user journal or upload path. Its result must be checked for the exact
+revision; a fixture pass does not qualify the VM, physical storage durability,
+pstore or remote delivery. Separately approve destination, payload, authority
+and retention before implementing any remote transport.
