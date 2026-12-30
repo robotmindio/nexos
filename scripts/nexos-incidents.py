@@ -407,7 +407,18 @@ def read_journal(args, limit, *, metadata_only=False):
                         if process.wait(timeout=10) != 0:
                             raise JournalBlocked("source-unavailable")
                         break
-                    if len(line) > MAX_LINE or not line.endswith(b"\n"):
+                    if len(line) > MAX_LINE:
+                        # We deliberately stop at the byte limit; already
+                        # observed process failure is not a quarantinable frame.
+                        if process.poll() not in (None, 0):
+                            raise JournalBlocked("source-unavailable")
+                        bad_frame()
+                    if not line.endswith(b"\n"):
+                        # A short non-newline frame means EOF, not the byte
+                        # limit. Wait for the actual child exit: a truncated
+                        # failed source commits no prefix.
+                        if process.wait(timeout=10) != 0:
+                            raise JournalBlocked("source-unavailable")
                         bad_frame()
                     try:
                         entry = json.loads(line)
@@ -445,11 +456,21 @@ def next_metadata(cursor):
             # A valid committed anchor can be unreadable while the journal
             # source itself is healthy. Confirm the independent bounded
             # metadata query before declaring an unverified-anchor gap.
-            read_journal(journal_arguments(None, metadata_only=True), 1, metadata_only=True)
-            raise JournalBlocked("cursor-gap")
+            readable = read_journal(journal_arguments(None, metadata_only=True), 1, metadata_only=True)
+            if readable:
+                raise JournalBlocked("cursor-gap")
+            raise JournalBlocked("source-unavailable")
         raise
     if cursor:
-        if not entries or entries[0]["__CURSOR"] != cursor:
+        if not entries:
+            # No anchor and no returned metadata is not proof of a readable
+            # retained successor. Defer recovery rather than authorize a
+            # reset based only on an empty stream.
+            readable = read_journal(journal_arguments(None, metadata_only=True), 1, metadata_only=True)
+            if readable:
+                raise JournalBlocked("cursor-gap")
+            raise JournalBlocked("source-unavailable")
+        if entries[0]["__CURSOR"] != cursor:
             raise JournalBlocked("cursor-gap")
         if len(entries) == 2 and entries[1]["__CURSOR"] == cursor:
             raise JournalBlocked("cursor-gap")

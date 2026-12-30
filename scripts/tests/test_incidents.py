@@ -67,7 +67,10 @@ for line in lines:
         print(line, flush=True)
 if mode == "malformed" and not metadata_only:
     print("invalid journal line", flush=True)
-sys.exit(1 if mode == "fail" and not metadata_only else 0)
+if mode in ("truncated-error", "truncated-success") and not metadata_only:
+    sys.stdout.write("{")
+    sys.stdout.flush()
+sys.exit(1 if mode in ("fail", "truncated-error") and not metadata_only else 0)
 ''')
         journalctl.chmod(0o700)
         self.env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}",
@@ -283,6 +286,41 @@ sys.exit(1 if mode == "fail" and not metadata_only else 0)
         self.assertEqual(recovered["cursor"], "s=fixture;i=2")
         self.assertEqual(len(recovered["records"]), 3)
         self.assertNotIn(PRIVATE, (self.state_dir / "state.json").read_text())
+
+    def test_truncated_failed_source_discards_valid_prefix_but_zero_exit_poison_is_explicit(self):
+        one = self.entry(1, "EXT4-fs: unable to read superblock")
+        two = self.entry(2, "Buffer I/O error on dev nvme0")
+        self.feed(one)
+        self.run_collector()
+        initial = self.state()
+        self.feed(one, two)
+        self.run_collector(mode="truncated-error", expected=1)
+        failed = self.state()
+        self.assertEqual(failed["journal_blocker"], "source-unavailable")
+        self.assertEqual(failed["cursor"], initial["cursor"])
+        self.assertEqual(failed["records"], initial["records"])
+        self.run_collector(mode="truncated-success", expected=1)
+        poison = self.state()
+        self.assertEqual(poison["journal_blocker"], "poison-frame")
+        self.assertEqual(poison["cursor"], "s=fixture;i=2")
+        self.assertEqual(len(poison["records"]), 2)
+
+    def test_empty_fallback_has_no_metadata_evidence_and_refuses_gap_reset(self):
+        self.feed(self.entry(1, "Buffer I/O error"))
+        self.run_collector()
+        initial = self.state()
+        self.feed()
+        # Anchor failure plus successful but empty fallback, and a successful
+        # empty inclusive query, must both be unavailable rather than a gap.
+        for mode in ("anchor-error", ""):
+            with self.subTest(mode=mode):
+                self.run_collector(mode=mode, expected=1)
+                failed = self.state()
+                self.assertEqual(failed["journal_blocker"], "source-unavailable")
+                self.assertEqual(failed["cursor"], initial["cursor"])
+                self.assertEqual(failed["records"], initial["records"])
+                self.run_collector("--reset-journal-gap", failed["cursor"], mode=mode, expected=1)
+                self.assertEqual(self.state(), failed)
 
     def test_bad_optional_status_does_not_block_valid_journal(self):
         self.feed(self.entry(1, "Buffer I/O error on dev nvme0"))

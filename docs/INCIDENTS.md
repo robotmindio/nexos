@@ -76,13 +76,14 @@ delivery.
 
 The root-owned 0700 directory stores a 0600 snapshot containing both records
 and cursor. The collector uses a single local lock, file fsync, atomic replace
-and directory fsync on a healthy filesystem. A failed source read commits no
-partial journal batch. A malformed or oversized frame commits only the
+and directory fsync on a healthy filesystem. A failed source read (including a truncated final frame with nonzero child
+exit status) commits no partial journal batch. A malformed or oversized frame commits only the
 verified prefix and records a `poison-frame` blocker before the bad entry;
 it does not skip it or try to parse raw oversized data. A missing/unverified
 anchor or replayed prefix records `cursor-gap` and retains the previously
-committed cursor. A source that cannot be read at all records
-`source-unavailable`. An independent valid updater status can still be
+committed cursor. A source that cannot be read at all, or whose unavailable anchor and
+fallback query produce no readable matching metadata, records
+`source-unavailable` and cannot authorize a gap reset. An independent valid updater status can still be
 collected when the journal source is blocked, and the timer retries normal
 collection without taking any recovery action automatically.
 
